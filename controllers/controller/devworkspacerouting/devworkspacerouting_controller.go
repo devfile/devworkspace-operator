@@ -301,13 +301,13 @@ func (r *DevWorkspaceRoutingReconciler) Reconcile(ctx context.Context, req ctrl.
 		if err != nil {
 			failError := &sync.UnrecoverableSyncError{}
 			if errors.As(err, &failError) {
-				return reconcile.Result{}, r.markRoutingFailed(instance, err.Error())
+				return reconcile.Result{}, r.markRoutingFailed(ctx, instance, err.Error())
 			}
 			reqLogger.Error(err, "Error syncing HTTPRoutes")
-			return reconcile.Result{Requeue: true}, r.reconcileStatus(instance, nil, nil, false, "Preparing HTTPRoutes")
+			return reconcile.Result{Requeue: true}, r.reconcileStatus(ctx, instance, nil, nil, false, "Preparing HTTPRoutes")
 		} else if !httpRoutesInSync {
 			reqLogger.Info("HTTPRoutes not in sync")
-			return reconcile.Result{Requeue: true}, r.reconcileStatus(instance, nil, nil, false, "Preparing HTTPRoutes")
+			return reconcile.Result{Requeue: true}, r.reconcileStatus(ctx, instance, nil, nil, false, "Preparing HTTPRoutes")
 		}
 		clusterRoutingObj.HTTPRoutes = clusterHTTPRoutes
 	}
@@ -316,6 +316,11 @@ func (r *DevWorkspaceRoutingReconciler) Reconcile(ctx context.Context, req ctrl.
 	if err != nil {
 		reqLogger.Error(err, "Could not get exposed endpoints for devworkspace")
 		return reconcile.Result{}, r.markRoutingFailed(ctx, instance, fmt.Sprintf("Could not get exposed endpoints for DevWorkspace: %s", err))
+	}
+
+	if !endpointsAreReady {
+		reqLogger.Info("Endpoints not ready, requeuing to check HTTPRoute status")
+		return reconcile.Result{RequeueAfter: 3 * time.Second}, r.reconcileStatus(ctx, instance, nil, nil, false, "Waiting for HTTPRoute endpoints to be ready")
 	}
 
 	return reconcile.Result{}, r.reconcileStatus(ctx, instance, &routingObjects, exposedEndpoints, endpointsAreReady, "")
@@ -328,7 +333,6 @@ func workspaceName(routing *controllerv1alpha1.DevWorkspaceRouting) string {
 		return ""
 	}
 	return owner.Name
-}
 
 // setFinalizer ensures a finalizer is set on a devWorkspaceRouting instance; no-op if finalizer is already present.
 func (r *DevWorkspaceRoutingReconciler) setFinalizer(reqLogger logr.Logger, solver solvers.RoutingSolver, m *controllerv1alpha1.DevWorkspaceRouting) error {

@@ -169,7 +169,7 @@ The repository contains a `Makefile`; building and deploying can be configured v
 | `DEFAULT_DWO_IMG` | Image used for controller when generating default deployment templates. Can be used to override the controller image in the OLM bundle | `quay.io/devfile/devworkspace-controller:next` |
 | `NAMESPACE` | Namespace to use for deploying controller | `devworkspace-controller` |
 | `ROUTING_SUFFIX` | Cluster routing suffix (e.g. `$(minikube ip).nip.io`, `apps-crc.testing`). Required for Kubernetes | `192.168.99.100.nip.io` |
-| `PULL_POLICY` | Image pull policy for controller | `Always` |
+| `PULL_POLICY` | Image pull policy for the controller, the webhook server, and (through the default DevWorkspaceOperatorConfig) workspace containers | `Always` |
 | `DEVWORKSPACE_API_VERSION` | Branch or tag of the github.com/devfile/api to depend on | `v1alpha1` |
 
 Some of the rules supported by the `Makefile`:

@@ -77,6 +77,11 @@ func getSpecDeployment(webhooksSecretName, namespace string) (*appsv1.Deployment
 		return nil, err
 	}
 
+	pullPolicy, err := config.GetWebhooksServerImagePullPolicy()
+	if err != nil {
+		return nil, err
+	}
+
 	controllerSA, err := config.GetWorkspaceControllerSA()
 	if err != nil {
 		return nil, err
@@ -118,7 +123,7 @@ func getSpecDeployment(webhooksSecretName, namespace string) (*appsv1.Deployment
 							Image:           images.GetWebhookServerImage(),
 							Command:         []string{"/usr/local/bin/entrypoint"},
 							Args:            []string{"/usr/local/bin/webhook-server", "--metrics-addr=0.0.0.0:9443"},
-							ImagePullPolicy: corev1.PullAlways,
+							ImagePullPolicy: pullPolicy,
 							LivenessProbe: &corev1.Probe{
 								ProbeHandler: corev1.ProbeHandler{
 									HTTPGet: &corev1.HTTPGetAction{

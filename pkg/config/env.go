@@ -21,6 +21,7 @@ import (
 	"strconv"
 
 	"github.com/devfile/devworkspace-operator/pkg/constants"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
 
@@ -35,6 +36,8 @@ const (
 	WebhooksMemRequestEnvVar = "WEBHOOKS_SERVER_MEMORY_REQUEST"
 	WebhooksCPULimitEnvVar   = "WEBHOOKS_SERVER_CPU_LIMIT"
 	WebhooksCPURequestEnvVar = "WEBHOOKS_SERVER_CPU_REQUEST"
+
+	WebhooksImagePullPolicyEnvVar = "WEBHOOKS_SERVER_IMAGE_PULL_POLICY"
 )
 
 func GetWebhooksSecretName() (string, error) {
@@ -71,6 +74,23 @@ func GetResourceQuantityFromEnvVar(env string) (*resource.Quantity, error) {
 		return nil, fmt.Errorf("failed to parse environment variable %s: %s", env, err)
 	}
 	return &quantity, nil
+}
+
+// GetWebhooksServerImagePullPolicy returns the imagePullPolicy for the webhook server
+// container, read from the WEBHOOKS_SERVER_IMAGE_PULL_POLICY environment variable.
+// The variable is optional so that deployments created before it existed keep the
+// previous behaviour: when it is unset or empty, the policy is Always.
+func GetWebhooksServerImagePullPolicy() (corev1.PullPolicy, error) {
+	policy := corev1.PullPolicy(os.Getenv(WebhooksImagePullPolicyEnvVar))
+	switch policy {
+	case "":
+		return corev1.PullAlways, nil
+	case corev1.PullAlways, corev1.PullIfNotPresent, corev1.PullNever:
+		return policy, nil
+	default:
+		return "", fmt.Errorf("environment variable %s has invalid value %q: must be one of %s, %s, %s",
+			WebhooksImagePullPolicyEnvVar, policy, corev1.PullAlways, corev1.PullIfNotPresent, corev1.PullNever)
+	}
 }
 
 func GetWorkspaceControllerSA() (string, error) {

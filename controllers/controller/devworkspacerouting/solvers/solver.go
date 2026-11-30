@@ -121,7 +121,7 @@ func (_ *SolverGetter) GetSolver(client client.Client, routingClass controllerv1
 		if !infrastructure.IsGatewayAPIInstalled() {
 			return nil, fmt.Errorf("routing class %s requires Gateway API CRDs to be installed on the cluster", routingClass)
 		}
-		return &GatewayAPISolver{}, nil
+		return NewGatewayAPISolver(client), nil
 	default:
 		return nil, RoutingNotSupported
 	}

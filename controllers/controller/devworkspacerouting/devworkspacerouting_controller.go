@@ -336,6 +336,7 @@ func workspaceName(routing *controllerv1alpha1.DevWorkspaceRouting) string {
 		return ""
 	}
 	return owner.Name
+}
 
 // setFinalizer ensures a finalizer is set on a devWorkspaceRouting instance; no-op if finalizer is already present.
 func (r *DevWorkspaceRoutingReconciler) setFinalizer(reqLogger logr.Logger, solver solvers.RoutingSolver, m *controllerv1alpha1.DevWorkspaceRouting) error {

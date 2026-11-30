@@ -15,9 +15,11 @@
 package solvers
 
 import (
+	"context"
 	"fmt"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	gwapiv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	controllerv1alpha1 "github.com/devfile/devworkspace-operator/apis/controller/v1alpha1"
@@ -31,9 +33,18 @@ const httpRouteRequestTimeout = gwapiv1.Duration("10h")
 
 // GatewayAPISolver exposes endpoints using Kubernetes Gateway API HTTPRoutes
 // HTTPRoutes are attached to a Gateway specified in the operator configuration
-type GatewayAPISolver struct{}
+type GatewayAPISolver struct {
+	client client.Client
+}
 
 var _ RoutingSolver = (*GatewayAPISolver)(nil)
+
+// NewGatewayAPISolver creates a new GatewayAPISolver with the provided dependencies
+func NewGatewayAPISolver(client client.Client) *GatewayAPISolver {
+	return &GatewayAPISolver{
+		client: client,
+	}
+}
 
 func (s *GatewayAPISolver) FinalizerRequired(*controllerv1alpha1.DevWorkspaceRouting) bool {
 	return false
@@ -43,7 +54,7 @@ func (s *GatewayAPISolver) Finalize(*controllerv1alpha1.DevWorkspaceRouting) err
 	return nil
 }
 
-func (s *GatewayAPISolver) GetSpecObjects(routing *controllerv1alpha1.DevWorkspaceRouting, workspaceMeta DevWorkspaceMetadata) (RoutingObjects, error) {
+func (s *GatewayAPISolver) GetSpecObjects(ctx context.Context, routing *controllerv1alpha1.DevWorkspaceRouting, workspaceMeta DevWorkspaceMetadata) (RoutingObjects, error) {
 	routingObjects := RoutingObjects{}
 
 	// Validate Gateway reference is configured
@@ -62,7 +73,11 @@ func (s *GatewayAPISolver) GetSpecObjects(routing *controllerv1alpha1.DevWorkspa
 
 	// Create Services (same as basic solver - HTTPRoutes route to Services)
 	services := getServicesForEndpoints(spec.Endpoints, workspaceMeta)
-	services = append(services, GetDiscoverableServicesForEndpoints(spec.Endpoints, workspaceMeta)...)
+	discoverableServices, err := GetDiscoverableServicesForEndpoints(ctx, spec.Endpoints, workspaceMeta, s.client)
+	if err != nil {
+		return RoutingObjects{}, err
+	}
+	services = append(services, discoverableServices...)
 	routingObjects.Services = services
 
 	// Create HTTPRoutes for Gateway API

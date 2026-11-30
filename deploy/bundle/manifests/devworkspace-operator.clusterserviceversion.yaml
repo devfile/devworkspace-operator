@@ -413,6 +413,8 @@ spec:
                   value: quay.io/devfile/project-clone:next
                 - name: RELATED_IMAGE_project_backup
                   value: quay.io/devfile/project-backup:next
+                - name: WEBHOOKS_SERVER_IMAGE_PULL_POLICY
+                  value: Always
                 - name: WATCH_NAMESPACE
                   valueFrom:
                     fieldRef:

@@ -10,7 +10,7 @@ spec:
       containers:
       - name: devworkspace-controller
         image: ${DWO_IMG}
-        imagePullPolicy: Always
+        imagePullPolicy: ${PULL_POLICY}
         env:
           - name: RELATED_IMAGE_devworkspace_webhook_server
             value: ${DWO_IMG}
@@ -18,3 +18,5 @@ spec:
             value: ${PROJECT_CLONE_IMG}
           - name: RELATED_IMAGE_project_backup
             value: ${PROJECT_BACKUP_IMG}
+          - name: WEBHOOKS_SERVER_IMAGE_PULL_POLICY
+            value: ${PULL_POLICY}

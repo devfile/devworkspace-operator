@@ -375,7 +375,7 @@ help: Makefile
 	@echo '    NAMESPACE                  - Namespace to use for deploying controller'
 	@echo '    KUBECONFIG                 - Kubeconfig which should be used for accessing to the cluster. Currently is: $(KUBECONFIG)'
 	@echo '    ROUTING_SUFFIX             - Cluster routing suffix (e.g. $$(minikube ip).nip.io, apps-crc.testing)'
-	@echo '    PULL_POLICY                - Image pull policy for controller'
+	@echo '    PULL_POLICY                - Image pull policy for controller, webhook server and workspace containers'
 	@echo '    DEVWORKSPACE_API_VERSION   - Branch or tag of the github.com/devfile/api to depend on. Defaults to master'
 
 # Automatic setup of required binaries: controller-gen, envtest

@@ -57,6 +57,30 @@ strip_tag() {
   fi
 }
 
+# retry_inspect CMD... runs CMD, retrying a transient registry failure up to three times, five
+# seconds apart. On success INSPECT_OUT holds stdout. On failure INSPECT_ERR_MSG holds a bounded
+# excerpt of the last stderr, and the function returns 1.
+retry_inspect() {
+  local attempt err
+  local errfile="${TMPDIR}/inspect.err"
+
+  for attempt in 1 2 3; do
+    if INSPECT_OUT=$("$@" 2>"${errfile}"); then
+      return 0
+    fi
+    if (( attempt < 3 )); then
+      sleep 5
+    fi
+  done
+
+  err=$(cat "${errfile}")
+  err="${err//$'\n'/ }"
+  (( ${#err} > 300 )) && err="${err:0:90} ... ${err: -180}"
+  INSPECT_ERR_MSG="${err:-no output}"
+  INSPECT_ATTEMPTS="${attempt}"
+  return 1
+}
+
 # check_pinnable REF fails when REF cannot be pinned with an OpenShift PinnedImageSet: the
 # reference must be a digest accepted by the API, and the machine config daemon runs
 # `podman manifest inspect` on it, which rejects a single OCI image manifest with rc=125.
@@ -67,7 +91,6 @@ strip_tag() {
 # checker, so keep the two in sync by hand.
 check_pinnable() {
   local ref="$1"
-  local output
   local name_re='^([a-zA-Z0-9-]+\.)+[a-zA-Z0-9-]+(:[0-9]{2,5})?/([a-zA-Z0-9_-]{0,61}/)?[a-zA-Z0-9_.-]*@sha256:[a-f0-9]{64}$'
   local max_reference_length=447
 
@@ -79,16 +102,12 @@ check_pinnable() {
     error "$ref is not a digest reference accepted by the PinnedImageSet API"
   fi
 
-  # An empty store, because an image already present locally would be inspected offline.
-  if ! output=$(podman --log-level error --root "$PINNED_IMAGE_STORE/root" --runroot "$PINNED_IMAGE_STORE/run" \
-    manifest inspect "$ref" 2>&1); then
-    # Keep the cause: a dead digest, missing credentials, a TLS problem and a single OCI
-    # manifest all fail here, and they call for different actions. The single-manifest error
-    # embeds the whole manifest JSON with the cause at the end, so keep head and tail.
-    output="${output//$'\n'/ }"
-    (( ${#output} > 300 )) && output="${output:0:90} ... ${output: -180}"
-    error "$ref cannot be pre-pulled: podman manifest inspect failed: ${output}"
-  fi
+  # An empty store, because an image already present locally would be inspected offline. Errors
+  # go to stderr, which retry_inspect keeps: a dead digest, missing credentials, a TLS problem
+  # and a single OCI manifest all fail here, and they call for different actions.
+  retry_inspect podman --log-level error --root "$PINNED_IMAGE_STORE/root" --runroot "$PINNED_IMAGE_STORE/run" \
+    manifest inspect "$ref" ||
+    error "$ref cannot be pre-pulled: podman manifest inspect failed after ${INSPECT_ATTEMPTS} attempts: ${INSPECT_ERR_MSG}"
 }
 
 parse_args() {
@@ -128,6 +147,8 @@ preflight() {
   if [ ! -f "${SCRIPT_DIR}/../bundle.Dockerfile" ]; then
     error "Could not find bundle.Dockerfile from repository"
   fi
+  command -v podman >/dev/null 2>&1 ||
+    error "podman is required for the pinned image check"
 }
 
 parse_args "$@"
@@ -172,11 +193,18 @@ tar -xf "$TMPDIR/bundle.tar" --directory "$BUNDLE_DIR"
 # Make a copy of the input bundle for modifying, so that we can show a diff later
 cp -r "$BUNDLE_DIR"/* "$PROCESSED_DIR"
 
+RELATED_IMAGE_ENVS='.spec.install.spec.deployments[]?.spec.template.spec
+  | (.containers[]?, .initContainers[]?)
+  | .env[]?
+  | select(.name | test("^RELATED_IMAGE_"))'
+
 for FILE in "$PROCESSED_DIR"/manifests/*.clusterserviceversion.yaml; do
   info "Processing file $FILE"
   IMAGES=$(yq -r '.spec.relatedImages[].image' "$FILE")
   for IMAGE in $IMAGES; do
-    DIGEST=$(skopeo inspect --tls-verify=false "docker://${IMAGE}" 2>/dev/null | jq -r '.Digest')
+    retry_inspect skopeo inspect --tls-verify=false "docker://${IMAGE}" ||
+      error "Failed to inspect $IMAGE: ${INSPECT_ERR_MSG}"
+    DIGEST=$(jq -r '.Digest // empty' <<< "${INSPECT_OUT}")
     if [[ -z "$DIGEST" || "$DIGEST" == "null" ]]; then
       error "Failed to get the digest of $IMAGE"
     fi
@@ -187,15 +215,12 @@ for FILE in "$PROCESSED_DIR"/manifests/*.clusterserviceversion.yaml; do
 
   # The operator passes these to the workspace, so they reach administrators' PinnedImageSets.
   info "Checking that every RELATED_IMAGE_* value of $FILE can be pinned"
-  INVALID=$(yq -r '[.spec.install.spec.deployments[]?.spec.template.spec | (.containers[]?, .initContainers[]?) | .env[]?
-                 | select(.name | test("^RELATED_IMAGE_"))
-                 | select((.value // "") == "" or (.value | test("\n")))] | length' "$FILE") ||
+  INVALID=$(yq -r "[${RELATED_IMAGE_ENVS} | select((.value // \"\") == \"\" or (.value | test(\"\\n\")))] | length" "$FILE") ||
     error "Failed to read the RELATED_IMAGE_* values of $FILE"
   if [[ "$INVALID" != "0" ]]; then
     error "Empty or multi-line RELATED_IMAGE_* value in $FILE"
   fi
-  REFS=$(yq -r '.spec.install.spec.deployments[]?.spec.template.spec | (.containers[]?, .initContainers[]?) | .env[]?
-                 | select(.name | test("^RELATED_IMAGE_")) | .value' "$FILE") ||
+  REFS=$(yq -r "${RELATED_IMAGE_ENVS} | .value" "$FILE") ||
     error "Failed to read the RELATED_IMAGE_* values of $FILE"
   if [[ -z "$REFS" ]]; then
     error "No RELATED_IMAGE_* values found in $FILE"
@@ -233,7 +258,12 @@ else
   $PODMAN push "$PUSH_IMAGE" 2>&1 | sed 's|^|        |g'
 fi
 
-NEW_BUNDLE_SHA=$(skopeo inspect "docker://${PUSH_IMAGE}" | jq -r '.Digest')
+retry_inspect skopeo inspect "docker://${PUSH_IMAGE}" ||
+  error "Failed to inspect $PUSH_IMAGE: ${INSPECT_ERR_MSG}"
+NEW_BUNDLE_SHA=$(jq -r '.Digest // empty' <<< "${INSPECT_OUT}")
+if [[ -z "$NEW_BUNDLE_SHA" ]]; then
+  error "Failed to get the digest of $PUSH_IMAGE"
+fi
 NEW_BUNDLE_DIGEST="$(strip_tag "$PUSH_IMAGE")@${NEW_BUNDLE_SHA}"
 info "Resolved image $NEW_BUNDLE_DIGEST from $PUSH_IMAGE"
 

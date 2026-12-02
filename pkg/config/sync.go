@@ -60,7 +60,11 @@ func GetGlobalConfig() *controller.OperatorConfiguration {
 // DevWorkspaceOperatorConfig specified by the optional workspace attribute `controller.devfile.io/devworkspace-config`.
 // If the `controller.devfile.io/devworkspace-config` is not set, the global DevWorkspaceOperatorConfig is returned.
 // If the `controller.devfile.io/devworkspace-config` attribute is incorrectly set, or the specified DevWorkspaceOperatorConfig
-// does not exist on the cluster, an error is returned.
+// does not exist in the operator namespace, an error is returned.
+//
+// The attribute's name is honored. Its namespace is optional and ignored: the named config is always read from the
+// operator installation namespace.
+// See adr/2026-12-02-trusted-devworkspace-config-resolution.md.
 func ResolveConfigForWorkspace(workspace *dw.DevWorkspace, client crclient.Client) (*controller.OperatorConfiguration, error) {
 	if !workspace.Spec.Template.Attributes.Exists(constants.ExternalDevWorkspaceConfiguration) {
 		return GetGlobalConfig(), nil
@@ -76,14 +80,16 @@ func ResolveConfigForWorkspace(workspace *dw.DevWorkspace, client crclient.Clien
 		return nil, fmt.Errorf("'name' must be set for attribute %s in DevWorkspace attributes", constants.ExternalDevWorkspaceConfiguration)
 	}
 
-	if namespacedName.Namespace == "" {
-		return nil, fmt.Errorf("'namespace' must be set for attribute %s in DevWorkspace attributes", constants.ExternalDevWorkspaceConfiguration)
+	if configNamespace == "" {
+		return nil, fmt.Errorf("failed to resolve attribute %s: operator namespace is not configured", constants.ExternalDevWorkspaceConfiguration)
 	}
+	attributeNamespace := namespacedName.Namespace
+	namespacedName.Namespace = configNamespace
 
 	externalDWOC := &controller.DevWorkspaceOperatorConfig{}
 	err = client.Get(context.TODO(), namespacedName, externalDWOC)
 	if err != nil {
-		return nil, fmt.Errorf("could not fetch external DWOC with name %s in namespace %s: %w", namespacedName.Name, namespacedName.Namespace, err)
+		return nil, fmt.Errorf("could not fetch DevWorkspaceOperatorConfig %q from operator namespace %q (attribute namespace %q is ignored): %w", namespacedName.Name, configNamespace, attributeNamespace, err)
 	}
 	return getMergedConfig(externalDWOC.Config, internalConfig), nil
 }

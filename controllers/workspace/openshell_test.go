@@ -323,8 +323,13 @@ var _ = Describe("DevWorkspace Controller with the openshell workload kind", fun
 			Expect(sandbox.Labels).To(HaveKeyWithValue("controller.devfile.io/devworkspace_namespace", testNamespace))
 			Expect(sandbox.Spec.Template).NotTo(BeNil())
 			Expect(sandbox.Spec.Template.Image).To(Equal("quay.io/example/agent:latest"))
-			Expect(sandbox.Spec.Command).To(Equal([]string{"sleep", "infinity"}))
+			Expect(sandbox.Spec.Command).To(HaveLen(6), "The command should be wrapped to clone projects")
+			Expect(sandbox.Spec.Command[:2]).To(Equal([]string{"sh", "-c"}))
+			Expect(sandbox.Spec.Command[2]).To(ContainSubstring(
+				"clone_project '/sandbox/web-nodejs-sample' 'https://github.com/che-samples/web-nodejs-sample.git' 'origin' ''"))
+			Expect(sandbox.Spec.Command[3:]).To(Equal([]string{"--", "sleep", "infinity"}))
 			Expect(sandbox.Spec.Environment).To(HaveKeyWithValue("PROJECTS_ROOT", "/sandbox"))
+			Expect(sandbox.Spec.Environment).To(HaveKeyWithValue("PROJECT_SOURCE", "/sandbox/web-nodejs-sample"))
 
 			By("Checking the DevWorkspace is starting while the sandbox is provisioning")
 			var devworkspace *dw.DevWorkspace
@@ -347,11 +352,21 @@ var _ = Describe("DevWorkspace Controller with the openshell workload kind", fun
 			touchDevWorkspace()
 			devworkspace = expectDevWorkspacePhase(dw.DevWorkspaceStatusRunning)
 			Expect(devworkspace.Status.MainUrl).To(Equal(openShellTestMainURL), "The main URL should be the URL of the endpoint with the main type")
-			Expect(devworkspace.Status.Message).To(Equal(openShellTestMainURL))
+			Expect(devworkspace.Status.Message).To(Equal(openShellTestMainURL + " (1 warnings)"))
 			sandboxReady := conditions.GetConditionByType(devworkspace.Status.Conditions, conditions.SandboxReady)
 			Expect(sandboxReady).NotTo(BeNil())
 			Expect(sandboxReady.Status).To(Equal(corev1.ConditionTrue))
 			Expect(openShellGateway.callCount("Services.Get")).To(BeNumerically(">", 0), "The main URL of an existing sandbox should be read from its service")
+
+			By("Checking the project that cannot be cloned is reported as a warning")
+			var warnings []string
+			for _, condition := range devworkspace.Status.Conditions {
+				if condition.Type == conditions.DevWorkspaceWarning {
+					warnings = append(warnings, condition.Message)
+				}
+			}
+			Expect(warnings).To(ConsistOf(
+				`Not cloned into the OpenShell sandbox: project "archive": zip projects are not supported by the openshell workload kind`))
 
 			By("Checking exactly one sandbox was created")
 			Expect(openShellGateway.callCount("Sandboxes.Create")).To(Equal(1))

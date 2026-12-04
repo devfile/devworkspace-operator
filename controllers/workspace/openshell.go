@@ -45,6 +45,7 @@ import (
 	"github.com/devfile/devworkspace-operator/pkg/constants"
 	"github.com/devfile/devworkspace-operator/pkg/dwerrors"
 	"github.com/devfile/devworkspace-operator/pkg/httpfactory"
+	devfileConstants "github.com/devfile/devworkspace-operator/pkg/library/constants"
 	wsDefaults "github.com/devfile/devworkspace-operator/pkg/library/defaults"
 	"github.com/devfile/devworkspace-operator/pkg/library/flatten"
 	"github.com/devfile/devworkspace-operator/pkg/library/projects"
@@ -274,6 +275,15 @@ func (r *DevWorkspaceReconciler) reconcileOpenShell(ctx context.Context, workspa
 	}
 	for _, dropped := range request.Dropped {
 		reconcileStatus.addWarning(fmt.Sprintf("Devfile field %s is ignored by the openshell workload kind", dropped))
+	}
+
+	// Projects are cloned by the sandbox's own command. This only matters when the sandbox is
+	// created, but it is done every time so that the warnings stay on the status.
+	request.Spec.Environment[devfileConstants.ProjectsSourceEnvVar] = openshell.ProjectSource(request.Spec.Command, template.Projects)
+	command, skippedProjects := openshell.WithProjectClone(request.Spec.Command, template.Projects)
+	request.Spec.Command = command
+	for _, skipped := range skippedProjects {
+		reconcileStatus.addWarning(fmt.Sprintf("Not cloned into the OpenShell sandbox: %s", skipped))
 	}
 
 	// Record the names before anything is created, so that the sandbox can always be found and deleted.

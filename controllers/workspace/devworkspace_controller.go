@@ -45,6 +45,7 @@ import (
 	"github.com/devfile/devworkspace-operator/pkg/library/restore"
 	"github.com/devfile/devworkspace-operator/pkg/library/ssh"
 	"github.com/devfile/devworkspace-operator/pkg/library/status"
+	"github.com/devfile/devworkspace-operator/pkg/openshell"
 	"github.com/devfile/devworkspace-operator/pkg/provision/automount"
 	"github.com/devfile/devworkspace-operator/pkg/provision/metadata"
 	"github.com/devfile/devworkspace-operator/pkg/provision/storage"
@@ -82,6 +83,9 @@ type DevWorkspaceReconciler struct {
 	NonCachingClient client.Client
 	Log              logr.Logger
 	Scheme           *runtime.Scheme
+	// OpenShell provides the gateway client for openshell workloads. May be nil in tests
+	// that do not exercise them.
+	OpenShell openshell.ClientProvider
 }
 
 /////// CRD-related RBAC roles

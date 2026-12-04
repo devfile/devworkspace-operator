@@ -29,4 +29,8 @@ const (
 	// serviceaccount is added to the workspace rolebinding, it is necessary to remove it
 	// when a workspace is deleted
 	RBACCleanupFinalizer = "rbac.controller.devfile.io"
+	// OpenShellCleanupFinalizer is used to block DevWorkspace deletion until the OpenShell
+	// sandbox created for the workspace is deleted through the OpenShell Gateway. It is only
+	// added to DevWorkspaces with the openshell workload kind.
+	OpenShellCleanupFinalizer = "openshell.controller.devfile.io"
 )

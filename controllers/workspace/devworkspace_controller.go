@@ -174,6 +174,12 @@ func (r *DevWorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return reconcile.Result{Requeue: true}, err
 	}
 
+	// DevWorkspaces with the openshell workload kind run as an OpenShell sandbox and take none
+	// of the steps below.
+	if isOpenShellWorkload(workspace) {
+		return r.reconcileOpenShell(ctx, workspace, reqLogger, &reconcileStatus)
+	}
+
 	// Sync the NetworkPolicy early, so that it follows the operator configuration for every
 	// workspace and not just the starting ones, and exists before any workspace pod does.
 	err = networkpolicy.SyncNetworkPolicy(workspace, clusterAPI)

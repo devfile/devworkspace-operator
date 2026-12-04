@@ -225,7 +225,8 @@ const (
 	DevWorkspaceLastBackupErrorAnnotation = "controller.devfile.io/last-backup-error"
 
 	// OpenShellSandboxAnnotation is an annotation that stores the name of the OpenShell sandbox created
-	// for a DevWorkspace with the openshell workload kind. It is written, together with
+	// for a DevWorkspace with the openshell workload kind. The name is derived from the DevWorkspace ID,
+	// which is too long to be a sandbox name itself. It is written, together with
 	// OpenShellWorkspaceAnnotation, before the sandbox is created so that the sandbox can always be
 	// found and deleted.
 	OpenShellSandboxAnnotation = "controller.devfile.io/openshell-sandbox"

@@ -1,0 +1,25 @@
+kind: DevWorkspace
+apiVersion: workspace.devfile.io/v1alpha2
+metadata:
+  labels:
+    controller.devfile.io/creator: "test-creator-uid"
+spec:
+  started: true
+  template:
+    attributes:
+      controller.devfile.io/workload-kind: openshell
+    components:
+      - name: agent
+        container:
+          image: quay.io/example/agent:latest
+          memoryLimit: 512Mi
+          command:
+            - "sleep"
+            - "infinity"
+          endpoints:
+            - name: metrics
+              targetPort: 9090
+            - name: web
+              targetPort: 8080
+              attributes:
+                type: main

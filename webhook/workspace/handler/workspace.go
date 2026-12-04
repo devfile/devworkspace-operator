@@ -62,6 +62,10 @@ func (h *WebhookHandler) MutateWorkspaceV1alpha2OnCreate(ctx context.Context, re
 
 	wksp.Labels = maputils.Append(wksp.Labels, constants.DevWorkspaceCreatorLabel, req.UserInfo.UID)
 
+	if err := validateWorkloadKindOnCreate(wksp, req.Namespace, h.hasDefaultTemplate(wksp)); err != nil {
+		return admission.Denied(err.Error())
+	}
+
 	_, code, err := h.ValidateWorkspaceV1alpha2Permissions(ctx, wksp, nil, req)
 	if err != nil {
 		if code != nil {
@@ -87,6 +91,10 @@ func (h *WebhookHandler) MutateWorkspaceV1alpha1OnUpdate(ctx context.Context, re
 
 	if oldWksp.Status.WorkspaceId != "" && newWksp.Status.WorkspaceId != oldWksp.Status.WorkspaceId {
 		return admission.Denied("DevWorkspace ID cannot be changed once it is set")
+	}
+
+	if err := validateNoOpenShellSandboxV1alpha1(oldWksp); err != nil {
+		return admission.Denied(err.Error())
 	}
 
 	allowed, msg := h.checkRestrictedAccessWorkspaceV1alpha1(oldWksp, newWksp, req.UserInfo.UID)
@@ -129,6 +137,10 @@ func (h *WebhookHandler) MutateWorkspaceV1alpha2OnUpdate(ctx context.Context, re
 
 	if oldWksp.Status.DevWorkspaceId != "" && newWksp.Status.DevWorkspaceId != oldWksp.Status.DevWorkspaceId {
 		return admission.Denied("DevWorkspace ID cannot be changed once it is set")
+	}
+
+	if err := validateWorkloadKindOnUpdate(oldWksp, newWksp, req.Namespace, h.hasDefaultTemplate(newWksp)); err != nil {
+		return admission.Denied(err.Error())
 	}
 
 	warnings := ""

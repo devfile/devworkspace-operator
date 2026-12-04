@@ -80,7 +80,7 @@ func buildExternalConfig(config *v1alpha1.OperatorConfiguration) *v1alpha1.DevWo
 	return &v1alpha1.DevWorkspaceOperatorConfig{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      externalConfigName,
-			Namespace: externalConfigNamespace,
+			Namespace: testNamespace,
 		},
 		Config: config,
 	}

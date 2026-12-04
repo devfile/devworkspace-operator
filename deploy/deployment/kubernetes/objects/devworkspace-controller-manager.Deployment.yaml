@@ -117,5 +117,5 @@ spec:
           secretName: devworkspace-operator-webhook-cert
       - emptyDir:
           medium: Memory
-          sizeLimit: 1Mi
+          sizeLimit: 4Mi
         name: openshell-gateway-cert

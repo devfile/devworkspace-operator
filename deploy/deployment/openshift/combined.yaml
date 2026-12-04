@@ -29971,5 +29971,5 @@ spec:
           secretName: devworkspace-webhooks-tls
       - emptyDir:
           medium: Memory
-          sizeLimit: 1Mi
+          sizeLimit: 4Mi
         name: openshell-gateway-cert

@@ -68,6 +68,8 @@ spec:
                         description: |-
                           ClientSecretName names a Secret in the operator namespace whose
                           client-secret key holds the OAuth2 client secret.
+                          The Secret must have the "controller.devfile.io/watch-secret=true" label
+                          so that the operator can read it.
                         type: string
                       issuer:
                         description: |-
@@ -80,7 +82,10 @@ spec:
                     description: |-
                       TLSCertificateConfigmapRef references a ConfigMap whose ca.crt key
                       holds the CA bundle used to verify the gateway. When unset, the gateway
-                      is verified against the system certificate roots.
+                      is verified against the system certificate roots. This bundle is not used
+                      for the OIDC issuer: see routing.tlsCertificateConfigmapRef.
+                      The ConfigMap must have the "controller.devfile.io/watch-configmap=true"
+                      label so that the operator can read it.
                     properties:
                       name:
                         description: Name is the name of the configmap
@@ -29971,5 +29976,5 @@ spec:
           secretName: devworkspace-webhooks-tls
       - emptyDir:
           medium: Memory
-          sizeLimit: 1Mi
+          sizeLimit: 4Mi
         name: openshell-gateway-cert

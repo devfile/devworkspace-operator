@@ -223,4 +223,20 @@ const (
 	// failed backup attempt. This annotation is only present when the last backup failed, and is cleared
 	// when a backup succeeds.
 	DevWorkspaceLastBackupErrorAnnotation = "controller.devfile.io/last-backup-error"
+
+	// OpenShellSandboxAnnotation is an annotation that stores the name of the OpenShell sandbox created
+	// for a DevWorkspace with the openshell workload kind. It is written, together with
+	// OpenShellWorkspaceAnnotation, before the sandbox is created so that the sandbox can always be
+	// found and deleted.
+	OpenShellSandboxAnnotation = "controller.devfile.io/openshell-sandbox"
+
+	// OpenShellWorkspaceAnnotation is an annotation that stores the name of the OpenShell workspace
+	// that holds the sandbox created for a DevWorkspace with the openshell workload kind.
+	OpenShellWorkspaceAnnotation = "controller.devfile.io/openshell-workspace"
+
+	// OpenShellSkipCleanupAnnotation is an annotation that lets a DevWorkspace with the openshell
+	// workload kind be deleted without deleting its sandbox. It is meant for when the OpenShell
+	// Gateway cannot be reached; the sandbox may be left behind, and then has to be deleted through
+	// the gateway. Anyone who can edit the DevWorkspace can set it. The only accepted value is "true".
+	OpenShellSkipCleanupAnnotation = "controller.devfile.io/openshell-skip-cleanup"
 )

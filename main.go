@@ -31,6 +31,7 @@ import (
 	"github.com/devfile/devworkspace-operator/pkg/config"
 	"github.com/devfile/devworkspace-operator/pkg/infrastructure"
 	kubesync "github.com/devfile/devworkspace-operator/pkg/library/kubernetes"
+	"github.com/devfile/devworkspace-operator/pkg/openshell"
 	"github.com/devfile/devworkspace-operator/pkg/tlssetup"
 	"github.com/devfile/devworkspace-operator/pkg/webhook"
 	"github.com/devfile/devworkspace-operator/version"
@@ -58,6 +59,7 @@ import (
 	ctrlconfig "sigs.k8s.io/controller-runtime/pkg/client/config"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	ctrl_webhook "sigs.k8s.io/controller-runtime/pkg/webhook"
 	// +kubebuilder:scaffold:imports
@@ -189,11 +191,29 @@ func main() {
 		setupLog.Error(err, "unable to create controller", "controller", "DevWorkspaceRouting")
 		os.Exit(1)
 	}
+	operatorNamespace, err := infrastructure.GetNamespace()
+	if err != nil {
+		setupLog.Error(err, "unable to determine the operator namespace")
+		os.Exit(1)
+	}
+	// The cached client is used on purpose: the provider reads the gateway CA ConfigMap on every
+	// call, which would otherwise cost an API request per reconcile. Nothing is read and no
+	// gateway client is built until a DevWorkspace with the openshell workload kind is reconciled.
+	openShellProvider := openshell.NewClientProvider(mgr.GetClient(), operatorNamespace)
+	if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
+		<-ctx.Done()
+		return openShellProvider.Close()
+	})); err != nil {
+		setupLog.Error(err, "unable to register the OpenShell client provider for shutdown")
+		os.Exit(1)
+	}
+
 	if err = (&workspacecontroller.DevWorkspaceReconciler{
 		Client:           mgr.GetClient(),
 		NonCachingClient: nonCachingClient,
 		Log:              ctrl.Log.WithName("controllers").WithName("DevWorkspace"),
 		Scheme:           mgr.GetScheme(),
+		OpenShell:        openShellProvider,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "DevWorkspace")
 		os.Exit(1)

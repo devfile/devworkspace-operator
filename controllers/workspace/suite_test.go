@@ -56,10 +56,12 @@ const (
 )
 
 var (
-	k8sClient         client.Client
-	testEnv           *envtest.Environment
-	ctx               context.Context
-	cancel            context.CancelFunc
+	k8sClient client.Client
+	testEnv   *envtest.Environment
+	ctx       context.Context
+	cancel    context.CancelFunc
+	// openShellGateway stands in for the OpenShell Gateway. It wraps the SDK's in-memory fake.
+	openShellGateway  = newTestOpenShellGateway()
 	testControllerCfg = config.GetConfigForTesting(&controllerv1alpha1.OperatorConfiguration{
 		Workspace: &controllerv1alpha1.WorkspaceConfig{},
 		Routing: &controllerv1alpha1.RoutingConfig{
@@ -144,6 +146,7 @@ var _ = BeforeSuite(func() {
 		NonCachingClient: nonCachingClient,
 		Log:              ctrl.Log.WithName("controllers").WithName("DevWorkspace"),
 		Scheme:           mgr.GetScheme(),
+		OpenShell:        openShellGateway,
 	}).SetupWithManager(mgr)
 	Expect(err).NotTo(HaveOccurred())
 

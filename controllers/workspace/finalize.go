@@ -45,6 +45,9 @@ func (r *DevWorkspaceReconciler) workspaceNeedsFinalize(workspace *common.DevWor
 		if finalizer == constants.ServiceAccountCleanupFinalizer {
 			return true
 		}
+		if finalizer == constants.OpenShellCleanupFinalizer {
+			return true
+		}
 	}
 	return false
 }
@@ -74,6 +77,8 @@ func (r *DevWorkspaceReconciler) finalize(ctx context.Context, log logr.Logger, 
 			return r.finalizeServiceAccount(ctx, log, workspace, finalizeStatus)
 		case constants.RBACCleanupFinalizer:
 			return r.finalizeRBAC(ctx, log, workspace, finalizeStatus)
+		case constants.OpenShellCleanupFinalizer:
+			return r.finalizeOpenShell(ctx, log, workspace, finalizeStatus)
 		}
 	}
 	return reconcile.Result{}, nil

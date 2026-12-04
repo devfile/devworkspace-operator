@@ -1,0 +1,269 @@
+//
+// Copyright (c) 2019-2026 Red Hat, Inc.
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package openshell
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+
+	openshellv1 "github.com/NVIDIA/OpenShell/sdk/go/openshell/v1"
+	dw "github.com/devfile/api/v2/pkg/apis/workspaces/v1alpha2"
+
+	"github.com/devfile/devworkspace-operator/pkg/constants"
+	devfileConstants "github.com/devfile/devworkspace-operator/pkg/library/constants"
+)
+
+const (
+	// SandboxProjectsRoot is the directory an OpenShell sandbox keeps projects
+	// in. PROJECTS_ROOT and PROJECT_SOURCE both point to it.
+	SandboxProjectsRoot = "/sandbox"
+
+	resourceLimits   = "limits"
+	resourceRequests = "requests"
+	resourceCPU      = "cpu"
+	resourceMemory   = "memory"
+
+	maxPort = 65535
+)
+
+// SandboxRequest is everything needed to create a sandbox for a DevWorkspace.
+type SandboxRequest struct {
+	Spec             *openshellv1.SandboxSpec
+	ServiceExposures []openshellv1.ServiceExposure
+	// Dropped lists devfile fields that have no OpenShell equivalent, sorted.
+	Dropped []string
+}
+
+// ErrUnsupportedDevfile wraps every reason a devfile cannot run as a sandbox.
+var ErrUnsupportedDevfile = errors.New("devfile is not supported by the openshell workload kind")
+
+// ToSandboxRequest maps a flattened devfile to the arguments of the SDK's
+// Sandboxes().Create. It is a pure function: it reads no cluster or global
+// state and returns equal results for equal input.
+//
+// The devfile must have exactly one component, which must be a container, and
+// no apply commands; anything else returns an error wrapping
+// ErrUnsupportedDevfile. So do a container that sets args without a command
+// and an endpoint with internal exposure, because a sandbox cannot give them
+// the meaning they have in a Deployment. Fields that have no OpenShell equivalent do not fail
+// the mapping and are listed in SandboxRequest.Dropped instead. Projects are
+// not mapped.
+//
+// runtimeClassName is used as is; the caller resolves it from the DevWorkspace
+// attribute or the operator configuration.
+func ToSandboxRequest(template *dw.DevWorkspaceTemplateSpec, runtimeClassName string) (*SandboxRequest, error) {
+	if template == nil {
+		return nil, unsupported("it has no container component")
+	}
+
+	component, err := singleContainerComponent(template.Components)
+	if err != nil {
+		return nil, err
+	}
+	for _, cmd := range template.Commands {
+		if cmd.Apply != nil {
+			return nil, unsupported("command %q is an apply command", cmd.Id)
+		}
+	}
+
+	container := component.Container.Container
+	if len(container.Command) == 0 && len(container.Args) > 0 {
+		return nil, unsupported("component %q sets args without a command: a sandbox would run the args "+
+			"as the command instead of passing them to the image's entrypoint; set command as well", component.Name)
+	}
+
+	exposures, err := serviceExposures(component)
+	if err != nil {
+		return nil, err
+	}
+
+	spec := &openshellv1.SandboxSpec{
+		Environment: environment(container),
+		Command:     command(container),
+		Template: &openshellv1.SandboxTemplate{
+			Image:            container.Image,
+			RuntimeClassName: runtimeClassName,
+			Resources:        resources(container),
+		},
+	}
+
+	return &SandboxRequest{
+		Spec:             spec,
+		ServiceExposures: exposures,
+		Dropped:          dropped(template, component),
+	}, nil
+}
+
+func unsupported(format string, args ...interface{}) error {
+	return fmt.Errorf("%w: %s", ErrUnsupportedDevfile, fmt.Sprintf(format, args...))
+}
+
+// singleContainerComponent returns the only component of a devfile, which has
+// to be a container component.
+func singleContainerComponent(components []dw.Component) (*dw.Component, error) {
+	var containers []*dw.Component
+	for i := range components {
+		component := &components[i]
+		if component.Container == nil {
+			return nil, unsupported("component %q is not a container component", component.Name)
+		}
+		containers = append(containers, component)
+	}
+	switch len(containers) {
+	case 0:
+		return nil, unsupported("it has no container component")
+	case 1:
+		return containers[0], nil
+	default:
+		return nil, unsupported("it has %d container components (%q and %q are the first two), but only one is supported",
+			len(containers), containers[0].Name, containers[1].Name)
+	}
+}
+
+// environment returns the container's environment as a name to value map.
+// PROJECTS_ROOT and PROJECT_SOURCE are fixed and override the devfile.
+func environment(container dw.Container) map[string]string {
+	env := make(map[string]string, len(container.Env)+2)
+	for _, envVar := range container.Env {
+		env[envVar.Name] = envVar.Value
+	}
+	env[devfileConstants.ProjectsRootEnvVar] = SandboxProjectsRoot
+	env[devfileConstants.ProjectsSourceEnvVar] = SandboxProjectsRoot
+	return env
+}
+
+// command returns the container's command followed by its args. The caller
+// rejects args without a command: Kubernetes passes those to the image's
+// entrypoint, which a sandbox command would replace.
+func command(container dw.Container) []string {
+	if len(container.Command) == 0 && len(container.Args) == 0 {
+		return nil
+	}
+	result := make([]string, 0, len(container.Command)+len(container.Args))
+	result = append(result, container.Command...)
+	result = append(result, container.Args...)
+	return result
+}
+
+// resources returns the container's limits and requests in the shape the SDK
+// passes to the gateway as a protobuf Struct, so the nested maps have to be
+// map[string]any. It returns nil when the devfile sets none.
+func resources(container dw.Container) map[string]any {
+	result := map[string]any{}
+	if limits := resourceList(container.CpuLimit, container.MemoryLimit); limits != nil {
+		result[resourceLimits] = limits
+	}
+	if requests := resourceList(container.CpuRequest, container.MemoryRequest); requests != nil {
+		result[resourceRequests] = requests
+	}
+	if len(result) == 0 {
+		return nil
+	}
+	return result
+}
+
+func resourceList(cpu, memory string) map[string]any {
+	list := map[string]any{}
+	if cpu != "" {
+		list[resourceCPU] = cpu
+	}
+	if memory != "" {
+		list[resourceMemory] = memory
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	return list
+}
+
+// serviceExposures returns one exposure per endpoint that is to be exposed, in
+// devfile order. The authorization mode is left unset, which the SDK sends as
+// its default.
+//
+// An exposure publishes the port through the gateway. Endpoints with exposure
+// none are therefore skipped, as the routing solvers skip them. Endpoints with
+// internal exposure are rejected: a gateway exposure cannot be limited to the
+// cluster, and exposing them anyway would widen what the devfile asks for.
+func serviceExposures(component *dw.Component) ([]openshellv1.ServiceExposure, error) {
+	// Nil, not an empty slice, when no endpoint is exposed.
+	var exposures []openshellv1.ServiceExposure
+	for _, endpoint := range component.Container.Endpoints {
+		switch endpoint.Exposure {
+		case dw.NoneEndpointExposure:
+			continue
+		case dw.InternalEndpointExposure:
+			return nil, unsupported("endpoint %q of component %q has exposure %q: a sandbox service is exposed "+
+				"through the OpenShell gateway and cannot be limited to the cluster; use exposure %q to "+
+				"expose it or %q to keep it private", endpoint.Name, component.Name,
+				dw.InternalEndpointExposure, dw.PublicEndpointExposure, dw.NoneEndpointExposure)
+		}
+		if endpoint.TargetPort < 1 || endpoint.TargetPort > maxPort {
+			return nil, unsupported("endpoint %q of component %q has invalid target port %d",
+				endpoint.Name, component.Name, endpoint.TargetPort)
+		}
+		exposures = append(exposures, openshellv1.ServiceExposure{
+			Service:    endpoint.Name,
+			TargetPort: uint32(endpoint.TargetPort),
+		})
+	}
+	return exposures, nil
+}
+
+// dropped lists, sorted, the devfile fields that are set but have no OpenShell
+// equivalent.
+func dropped(template *dw.DevWorkspaceTemplateSpec, component *dw.Component) []string {
+	var result []string
+	prefix := fmt.Sprintf("components[%s]", component.Name)
+
+	if template.Attributes.Exists(constants.PodOverridesAttribute) {
+		result = append(result, fmt.Sprintf("attributes[%s]", constants.PodOverridesAttribute))
+	}
+	if component.Attributes.Exists(constants.PodOverridesAttribute) {
+		result = append(result, fmt.Sprintf("%s.attributes[%s]", prefix, constants.PodOverridesAttribute))
+	}
+	if component.Attributes.Exists(constants.ContainerOverridesAttribute) {
+		result = append(result, fmt.Sprintf("%s.attributes[%s]", prefix, constants.ContainerOverridesAttribute))
+	}
+	if len(component.Container.VolumeMounts) > 0 {
+		result = append(result, prefix+".container.volumeMounts")
+	}
+	if component.Container.MountSources != nil {
+		result = append(result, prefix+".container.mountSources")
+	}
+	for _, endpoint := range component.Container.Endpoints {
+		// An endpoint that is not exposed has no path to lose.
+		if endpoint.Exposure == dw.NoneEndpointExposure {
+			continue
+		}
+		if endpoint.Path != "" {
+			result = append(result, fmt.Sprintf("%s.container.endpoints[%s].path", prefix, endpoint.Name))
+		}
+	}
+	if template.Events != nil && hasEvents(template.Events) {
+		result = append(result, "events")
+	}
+	if len(template.DependentProjects) > 0 {
+		result = append(result, "dependentProjects")
+	}
+
+	sort.Strings(result)
+	return result
+}
+
+func hasEvents(events *dw.Events) bool {
+	return len(events.PreStart) > 0 || len(events.PostStart) > 0 || len(events.PreStop) > 0 || len(events.PostStop) > 0
+}

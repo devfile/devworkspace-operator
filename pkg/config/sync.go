@@ -85,7 +85,11 @@ func ResolveConfigForWorkspace(workspace *dw.DevWorkspace, client crclient.Clien
 	if err != nil {
 		return nil, fmt.Errorf("could not fetch external DWOC with name %s in namespace %s: %w", namespacedName.Name, namespacedName.Namespace, err)
 	}
-	return getMergedConfig(externalDWOC.Config, internalConfig), nil
+	mergedConfig := getMergedConfig(externalDWOC.Config, internalConfig)
+	// The OpenShell Gateway is configured only in the global DWOC: an external DWOC must not
+	// be able to redirect the operator to another gateway.
+	mergedConfig.OpenShell = internalConfig.OpenShell.DeepCopy()
+	return mergedConfig, nil
 }
 
 func GetConfigForTesting(customConfig *controller.OperatorConfiguration) *controller.OperatorConfiguration {
@@ -272,6 +276,34 @@ func mergeConfig(from, to *controller.OperatorConfiguration) {
 		}
 		if from.Webhook.Replicas != nil {
 			to.Webhook.Replicas = from.Webhook.Replicas
+		}
+	}
+	if from.OpenShell != nil {
+		if to.OpenShell == nil {
+			to.OpenShell = &controller.OpenShellConfig{}
+		}
+		if from.OpenShell.GatewayAddress != "" {
+			to.OpenShell.GatewayAddress = from.OpenShell.GatewayAddress
+		}
+		if from.OpenShell.OIDC != nil {
+			if to.OpenShell.OIDC == nil {
+				to.OpenShell.OIDC = &controller.OpenShellOIDCConfig{}
+			}
+			if from.OpenShell.OIDC.Issuer != "" {
+				to.OpenShell.OIDC.Issuer = from.OpenShell.OIDC.Issuer
+			}
+			if from.OpenShell.OIDC.ClientID != "" {
+				to.OpenShell.OIDC.ClientID = from.OpenShell.OIDC.ClientID
+			}
+			if from.OpenShell.OIDC.ClientSecretName != "" {
+				to.OpenShell.OIDC.ClientSecretName = from.OpenShell.OIDC.ClientSecretName
+			}
+			if from.OpenShell.OIDC.Audience != "" {
+				to.OpenShell.OIDC.Audience = from.OpenShell.OIDC.Audience
+			}
+		}
+		if from.OpenShell.TLSCertificateConfigmapRef != nil {
+			to.OpenShell.TLSCertificateConfigmapRef = mergeTLSCertificateConfigmapRef(from.OpenShell.TLSCertificateConfigmapRef, to.OpenShell.TLSCertificateConfigmapRef)
 		}
 	}
 	if from.Routing != nil {
@@ -853,6 +885,29 @@ func GetCurrentConfigString(currConfig *controller.OperatorConfiguration) string
 	}
 	if currConfig.EnableExperimentalFeatures != nil && *currConfig.EnableExperimentalFeatures {
 		config = append(config, "enableExperimentalFeatures=true")
+	}
+	// Only names and addresses are printed for OpenShell; the client secret itself is never read here.
+	if openShell := currConfig.OpenShell; openShell != nil {
+		if openShell.GatewayAddress != "" {
+			config = append(config, fmt.Sprintf("openshell.gatewayAddress=%s", openShell.GatewayAddress))
+		}
+		if openShell.OIDC != nil {
+			if openShell.OIDC.Issuer != "" {
+				config = append(config, fmt.Sprintf("openshell.oidc.issuer=%s", openShell.OIDC.Issuer))
+			}
+			if openShell.OIDC.ClientID != "" {
+				config = append(config, fmt.Sprintf("openshell.oidc.clientID=%s", openShell.OIDC.ClientID))
+			}
+			if openShell.OIDC.ClientSecretName != "" {
+				config = append(config, fmt.Sprintf("openshell.oidc.clientSecretName=%s", openShell.OIDC.ClientSecretName))
+			}
+			if openShell.OIDC.Audience != "" {
+				config = append(config, fmt.Sprintf("openshell.oidc.audience=%s", openShell.OIDC.Audience))
+			}
+		}
+		if openShell.TLSCertificateConfigmapRef != nil {
+			config = append(config, fmt.Sprintf("openshell.tlsCertificateConfigmapRef=%s/%s", openShell.TLSCertificateConfigmapRef.Namespace, openShell.TLSCertificateConfigmapRef.Name))
+		}
 	}
 	if len(config) == 0 {
 		return ""

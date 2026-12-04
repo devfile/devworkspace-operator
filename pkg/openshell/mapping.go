@@ -30,7 +30,8 @@ import (
 
 const (
 	// SandboxProjectsRoot is the directory an OpenShell sandbox keeps projects
-	// in. PROJECTS_ROOT and PROJECT_SOURCE both point to it.
+	// in. PROJECTS_ROOT points to it, and so does PROJECT_SOURCE unless
+	// ProjectSource returns the directory of a project.
 	SandboxProjectsRoot = "/sandbox"
 
 	resourceLimits   = "limits"
@@ -186,7 +187,8 @@ func singleContainerComponent(components []dw.Component) (*dw.Component, error) 
 }
 
 // environment returns the container's environment as a name to value map.
-// PROJECTS_ROOT and PROJECT_SOURCE are fixed and override the devfile.
+// PROJECTS_ROOT and PROJECT_SOURCE are fixed and override the devfile. Projects
+// are not mapped here, so PROJECT_SOURCE is the projects root; see ProjectSource.
 func environment(container dw.Container) map[string]string {
 	env := make(map[string]string, len(container.Env)+2)
 	for _, envVar := range container.Env {

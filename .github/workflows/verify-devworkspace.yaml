@@ -39,6 +39,8 @@ env:
   LOAD_TEST_REPO: https://github.com/rohankanojia-testing/devworkspace-operator-load-tests.git
   # Pinned so all three jobs, and any rerun, test the same load-test revision.
   LOAD_TEST_REF: 1809a9d8e9ab979cb49e399fe3969dced3152f32
+  # Registry the backup check pushes to. It runs on the runner.
+  BACKUP_REGISTRY_IMAGE: docker.io/library/registry:2
 
 jobs:
   build-controller-image:
@@ -186,23 +188,66 @@ jobs:
           load-test-repo: ${{ env.LOAD_TEST_REPO }}
           load-test-ref: ${{ env.LOAD_TEST_REF }}
 
+      - name: Start a registry for backups on the runner
+        id: registry
+        # Backups used to be pushed to ttl.sh. When that public registry was
+        # unreachable the backup Job timed out and failed this check for
+        # reasons unrelated to the pull request. A registry on the runner
+        # removes the external dependency and needs no credentials, so it
+        # also works for pull requests from forks.
+        run: |
+          set -euo pipefail
+          docker run -d --name backup-registry --network host "${BACKUP_REGISTRY_IMAGE}"
+          # setup-dwo-smoke starts minikube without a VM or container, so the
+          # node is this runner and pods reach the registry on the node IP.
+          node_ip="$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')"
+          if [[ -z "${node_ip}" ]]; then
+            echo "could not read the minikube node InternalIP"
+            exit 1
+          fi
+          registry="${node_ip}:5000"
+          for _ in $(seq 1 30); do
+            if curl -fsS --max-time 5 "http://${registry}/v2/" >/dev/null; then
+              echo "registry is serving on ${registry}"
+              echo "host=${registry}" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "registry did not become reachable on ${registry}"
+          docker logs backup-registry || true
+          exit 1
+
       - name: Back up one DevWorkspace
         working-directory: ${{ steps.setup.outputs.load-test-dir }}
         env:
           LOAD_TEST_NAMESPACE: loadtest-devworkspaces
+          # The registry accepts anonymous pushes. The load test still
+          # requires both variables to create its registry secret.
           REGISTRY_USERNAME: anonymous
           REGISTRY_PASSWORD: anonymous
+          REGISTRY_PATH: ${{ steps.registry.outputs.host }}/backup-test
         run: |
           export KUBECONFIG="${HOME}/.kube/config"
           kubectl create namespace "${LOAD_TEST_NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
-          random_id="backup-test-${GITHUB_RUN_ID}-$(date +%s)"
+          # The registry serves plain HTTP, so oras needs --plain-http for
+          # both the backup push and the restore pull. The load test's
+          # "correct" configuration merge-patches the DevWorkspaceOperatorConfig
+          # and does not set oras.extraArgs, so the value set here survives.
+          # registry.path is included because it is required whenever
+          # backupCronJob is present; the load test sets the same path.
+          kubectl patch devworkspaceoperatorconfig devworkspace-operator-config \
+            -n "${DWO_NAMESPACE}" --type merge --patch "$(cat <<EOF
+          {"config":{"workspace":{"backupCronJob":{"oras":{"extraArgs":"--plain-http"},"registry":{"path":"${REGISTRY_PATH}"}}}}}
+          EOF
+          )"
           export BACKUP_DEVWORKSPACE_TEMPLATE="${PWD}/common/templates/dw-minimal-per-workspace-storage-scale.json"
           make test_backup \
             MAX_DEVWORKSPACES=1 \
             BACKUP_MONITOR_DURATION=5 \
             LOAD_TEST_NAMESPACE="${LOAD_TEST_NAMESPACE}" \
             DWO_NAMESPACE="${DWO_NAMESPACE}" \
-            REGISTRY_PATH="ttl.sh/${random_id}" \
+            REGISTRY_PATH="${REGISTRY_PATH}" \
             REGISTRY_SECRET=quay-push-secret \
             DWOC_CONFIG_TYPE=correct \
             SEPARATE_NAMESPACE=false \
@@ -211,6 +256,13 @@ jobs:
             MAX_RESTORE_SAMPLES=1 \
             WAIT_FOR_READY=true \
             WAIT_TIMEOUT=10
+
+      - name: Show backup registry contents
+        if: failure() && steps.registry.outputs.host != ''
+        # An empty repository list means the backup push never arrived.
+        run: |
+          curl -sS --max-time 10 "http://${{ steps.registry.outputs.host }}/v2/_catalog" || true
+          docker logs --tail 50 backup-registry || true
 
       - name: Collect cluster diagnostics
         if: failure()

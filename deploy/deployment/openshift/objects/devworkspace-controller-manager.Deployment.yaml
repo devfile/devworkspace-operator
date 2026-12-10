@@ -106,6 +106,8 @@ spec:
         - mountPath: /tmp/k8s-webhook-server/serving-certs
           name: webhook-tls-certs
           readOnly: true
+        - mountPath: /tmp/openshell-gateway-cert
+          name: openshell-gateway-cert
       serviceAccountName: devworkspace-controller-serviceaccount
       terminationGracePeriodSeconds: 10
       volumes:
@@ -113,3 +115,7 @@ spec:
         secret:
           defaultMode: 420
           secretName: devworkspace-webhooks-tls
+      - emptyDir:
+          medium: Memory
+          sizeLimit: 1Mi
+        name: openshell-gateway-cert

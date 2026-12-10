@@ -165,6 +165,11 @@ type RoutingConfig struct {
 	// ClusterHostSuffix is the hostname suffix to be used for DevWorkspace endpoints.
 	// On OpenShift, the DevWorkspace Operator will attempt to determine the appropriate
 	// value automatically. Must be specified on Kubernetes.
+	//
+	// When defaultRoutingClass is "gateway-api", this value is NOT auto-discovered (the
+	// discovered value is the OpenShift router domain, which does not route to the Gateway)
+	// and must be set explicitly to a domain whose wildcard DNS ("*.<clusterHostSuffix>")
+	// resolves to the configured Gateway.
 	ClusterHostSuffix string `json:"clusterHostSuffix,omitempty"`
 	// ProxyConfig defines the proxy settings that should be used for all DevWorkspaces.
 	// These values are propagated to workspace containers as environment variables.
@@ -186,6 +191,13 @@ type RoutingConfig struct {
 	// should attach to when using the 'gateway-api' routing class. This field is required
 	// when routingClass is set to 'gateway-api'. The referenced Gateway must be provisioned
 	// by the cluster administrator before workspaces can use Gateway API routing.
+	//
+	// Administrator prerequisites when using the gateway-api routing class:
+	//   - The Gateway is typically provisioned in a dedicated infrastructure namespace; set
+	//     gatewayRef.namespace accordingly (it defaults to the workspace namespace).
+	//   - For HTTPRoutes to attach across namespaces, the Gateway listener must permit them
+	//     via its allowedRoutes configuration; the operator does not set this.
+	//   - Wildcard DNS for "*.<clusterHostSuffix>" must resolve to the Gateway.
 	// +kubebuilder:validation:Optional
 	GatewayRef *GatewayReference `json:"gatewayRef,omitempty"`
 }

@@ -64,6 +64,26 @@ spec:
                       when routingClass is set to 'gateway-api'. The referenced Gateway must be provisioned
                       by the cluster administrator before workspaces can use Gateway API routing.
                     properties:
+                      httpListenerName:
+                        description: |-
+                          HTTPListenerName is the name (sectionName) of the Gateway listener that serves plaintext
+                          HTTP traffic, used by the HTTP-to-HTTPS redirect HTTPRoutes. Selecting a listener by name is
+                          the recommended way to target a specific Gateway listener. If not specified, the redirect
+                          routes attach to the Gateway's port 80 listener instead.
+                        maxLength: 253
+                        minLength: 1
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
+                      httpsListenerName:
+                        description: |-
+                          HTTPSListenerName is the name (sectionName) of the Gateway listener that serves HTTPS
+                          traffic, used by the backend HTTPRoutes. Selecting a listener by name is the recommended way
+                          to target a specific Gateway listener. If not specified, the backend routes attach to the
+                          Gateway's port 443 listener instead.
+                        maxLength: 253
+                        minLength: 1
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
                       name:
                         description: Name is the name of the Gateway resource
                         maxLength: 253

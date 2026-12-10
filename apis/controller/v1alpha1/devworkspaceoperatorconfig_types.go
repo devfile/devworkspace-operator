@@ -137,6 +137,24 @@ type GatewayReference struct {
 	// +kubebuilder:validation:MaxLength=63
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
 	Namespace *string `json:"namespace,omitempty"`
+	// HTTPListenerName is the name (sectionName) of the Gateway listener that serves plaintext
+	// HTTP traffic, used by the HTTP-to-HTTPS redirect HTTPRoutes. Selecting a listener by name is
+	// the recommended way to target a specific Gateway listener. If not specified, the redirect
+	// routes attach to the Gateway's port 80 listener instead.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	HTTPListenerName *string `json:"httpListenerName,omitempty"`
+	// HTTPSListenerName is the name (sectionName) of the Gateway listener that serves HTTPS
+	// traffic, used by the backend HTTPRoutes. Selecting a listener by name is the recommended way
+	// to target a specific Gateway listener. If not specified, the backend routes attach to the
+	// Gateway's port 443 listener instead.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	HTTPSListenerName *string `json:"httpsListenerName,omitempty"`
 }
 
 type RoutingConfig struct {

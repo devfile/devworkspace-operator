@@ -53,6 +53,12 @@ spec:
               memory: 100Mi
           securityContext:
             readOnlyRootFilesystem: true
+          volumeMounts:
+            # The root filesystem is read-only. The operator writes the CA bundle of
+            # the OpenShell gateway to a file in this directory, because the
+            # OpenShell SDK accepts a CA only as a file path.
+            - name: openshell-gateway-cert
+              mountPath: /tmp/openshell-gateway-cert
           env:
             - name: WATCH_NAMESPACE
               value: ""
@@ -88,3 +94,8 @@ spec:
               value: "quay.io/devfile/project-clone:next"
             - name: RELATED_IMAGE_project_backup
               value: "quay.io/devfile/project-backup:next"
+      volumes:
+        - name: openshell-gateway-cert
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi

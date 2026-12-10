@@ -119,7 +119,9 @@ func (_ *SolverGetter) GetSolver(client client.Client, routingClass controllerv1
 		return NewClusterSolver(client, true), nil
 	case controllerv1alpha1.DevWorkspaceRoutingGatewayAPI:
 		if !infrastructure.IsGatewayAPIInstalled() {
-			return nil, fmt.Errorf("routing class %s requires Gateway API CRDs to be installed on the cluster", routingClass)
+			return nil, fmt.Errorf("routing class %s requires Gateway API CRDs to be installed on the cluster; "+
+				"Gateway API availability is detected only at operator startup, so if the CRDs were installed "+
+				"after the operator started, restart the operator for them to be detected", routingClass)
 		}
 		return NewGatewayAPISolver(client), nil
 	default:

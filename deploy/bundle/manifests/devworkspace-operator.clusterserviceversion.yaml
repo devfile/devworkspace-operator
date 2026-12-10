@@ -485,8 +485,16 @@ spec:
                     memory: 100Mi
                 securityContext:
                   readOnlyRootFilesystem: true
+                volumeMounts:
+                - mountPath: /tmp/openshell-gateway-cert
+                  name: openshell-gateway-cert
               serviceAccountName: devworkspace-controller-serviceaccount
               terminationGracePeriodSeconds: 10
+              volumes:
+              - emptyDir:
+                  medium: Memory
+                  sizeLimit: 1Mi
+                name: openshell-gateway-cert
       permissions:
       - rules:
         - apiGroups:

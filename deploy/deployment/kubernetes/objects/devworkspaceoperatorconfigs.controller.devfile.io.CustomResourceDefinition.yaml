@@ -51,6 +51,11 @@ spec:
                       ClusterHostSuffix is the hostname suffix to be used for DevWorkspace endpoints.
                       On OpenShift, the DevWorkspace Operator will attempt to determine the appropriate
                       value automatically. Must be specified on Kubernetes.
+
+                      When defaultRoutingClass is "gateway-api", this value is NOT auto-discovered (the
+                      discovered value is the OpenShift router domain, which does not route to the Gateway)
+                      and must be set explicitly to a domain whose wildcard DNS ("*.<clusterHostSuffix>")
+                      resolves to the configured Gateway.
                     type: string
                   defaultRoutingClass:
                     description: |-
@@ -58,6 +63,63 @@ spec:
                       specifies an empty `.spec.routingClass`. Supported routingClasses can be defined
                       in other controllers. If not specified, the default value of "basic" is used.
                     type: string
+                  gatewayRef:
+                    description: |-
+                      GatewayRef defines a reference to a Gateway API Gateway resource that HTTPRoutes
+                      should attach to when using the 'gateway-api' routing class. This field is required
+                      when routingClass is set to 'gateway-api'. The referenced Gateway must be provisioned
+                      by the cluster administrator before workspaces can use Gateway API routing.
+
+                      Administrator prerequisites when using the gateway-api routing class:
+                        - The Gateway is typically provisioned in a dedicated infrastructure namespace; set
+                          gatewayRef.namespace accordingly (it defaults to the workspace namespace).
+                        - For HTTPRoutes to attach across namespaces, the Gateway listener must permit them
+                          via its allowedRoutes configuration; the operator does not set this.
+                        - Wildcard DNS for "*.<clusterHostSuffix>" must resolve to the Gateway.
+
+                      Changing gatewayRef re-points the HTTPRoutes of existing workspaces to the new Gateway on
+                      their next reconcile; the routes are updated in place, so the previously referenced Gateway
+                      no longer has them attached. The change is not pushed to existing workspaces immediately, and
+                      endpoints may be briefly unreachable while the new Gateway programs the routes.
+                    properties:
+                      httpListenerName:
+                        description: |-
+                          HTTPListenerName is the name (sectionName) of the Gateway listener that serves plaintext
+                          HTTP traffic, used by the HTTP-to-HTTPS redirect HTTPRoutes. Selecting a listener by name is
+                          the recommended way to target a specific Gateway listener. If not specified, the redirect
+                          routes attach to the Gateway's port 80 listener instead.
+                        maxLength: 253
+                        minLength: 1
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
+                      httpsListenerName:
+                        description: |-
+                          HTTPSListenerName is the name (sectionName) of the Gateway listener that serves HTTPS
+                          traffic, used by the backend HTTPRoutes. Selecting a listener by name is the recommended way
+                          to target a specific Gateway listener. If not specified, the backend routes attach to the
+                          Gateway's port 443 listener instead.
+                        maxLength: 253
+                        minLength: 1
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
+                      name:
+                        description: Name is the name of the Gateway resource
+                        maxLength: 253
+                        minLength: 1
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                        type: string
+                      namespace:
+                        description: |-
+                          Namespace is the namespace of the Gateway resource.
+                          If not specified, HTTPRoutes will reference a Gateway in the same namespace
+                          as the DevWorkspace.
+                        maxLength: 63
+                        minLength: 1
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
+                    required:
+                    - name
+                    type: object
                   proxyConfig:
                     description: |-
                       ProxyConfig defines the proxy settings that should be used for all DevWorkspaces.

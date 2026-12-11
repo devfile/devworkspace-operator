@@ -182,6 +182,17 @@ const (
 	// DevWorkspaceEndpointNameAnnotation is the annotation key for storing an endpoint's name from the devfile representation
 	DevWorkspaceEndpointNameAnnotation = "controller.devfile.io/endpoint_name"
 
+	// DevWorkspaceEndpointRouteTypeAnnotation marks the role a Gateway API HTTPRoute plays for an endpoint,
+	// so the HTTP->HTTPS redirect route and the backend route can be told apart without inspecting their
+	// spec. Values are DevWorkspaceRouteTypeBackend and DevWorkspaceRouteTypeRedirect.
+	DevWorkspaceEndpointRouteTypeAnnotation = "controller.devfile.io/endpoint-route-type"
+
+	// DevWorkspaceRouteTypeBackend marks a Gateway API HTTPRoute that forwards traffic to the workspace Service.
+	DevWorkspaceRouteTypeBackend = "backend"
+
+	// DevWorkspaceRouteTypeRedirect marks a Gateway API HTTPRoute that redirects HTTP traffic to HTTPS.
+	DevWorkspaceRouteTypeRedirect = "redirect"
+
 	// DevWorkspaceDiscoverableServiceAnnotation marks a service in a devworkspace as created for a discoverable endpoint,
 	// as opposed to a service created to support the devworkspace itself.
 	DevWorkspaceDiscoverableServiceAnnotation = "controller.devfile.io/discoverable-service"

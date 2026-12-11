@@ -30,6 +30,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	gwapiv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	controllerv1alpha1 "github.com/devfile/devworkspace-operator/apis/controller/v1alpha1"
 	"github.com/devfile/devworkspace-operator/controllers/controller/devworkspacerouting"
@@ -417,6 +418,330 @@ var _ = Describe("DevWorkspaceRouting Controller", func() {
 				}, timeout, interval).Should(BeTrue(), "Route for non-exposed endpoint should not exist in cluster")
 			})
 		})
+
+		Context("Gateway API - DevWorkspaceRouting Objects creation", func() {
+			gatewayName := "test-gateway"
+			gatewayNamespace := testNamespace
+			const addedEndpointName = "added-endpoint"
+			const addedTargetPort = 6060
+
+			BeforeEach(func() {
+				infrastructure.InitializeForTesting(infrastructure.Kubernetes)
+				// Configure operator with Gateway API settings
+				gatewayRefNamespace := gatewayNamespace
+				dwoc := testControllerCfg.DeepCopy()
+				dwoc.Routing = &controllerv1alpha1.RoutingConfig{
+					ClusterHostSuffix:   "test-environment-cluster-suffix",
+					DefaultRoutingClass: string(controllerv1alpha1.DevWorkspaceRoutingGatewayAPI),
+					GatewayRef: &controllerv1alpha1.GatewayReference{
+						Name:      gatewayName,
+						Namespace: &gatewayRefNamespace,
+					},
+				}
+				config.SetGlobalConfigForTesting(dwoc)
+
+				// Create DevWorkspaceRouting with gateway-api routing class
+				mainAttributes := controllerv1alpha1.Attributes{}
+				mainAttributes.PutString("type", "main")
+				discoverableAttributes := controllerv1alpha1.Attributes{}
+				discoverableAttributes.PutBoolean(string(controllerv1alpha1.DiscoverableAttribute), true)
+				annotations := map[string]string{endpointAnnotationKey: endpointAnnotationValue}
+
+				exposedEndpoint := controllerv1alpha1.Endpoint{
+					Name:        exposedEndPointName,
+					Exposure:    controllerv1alpha1.PublicEndpointExposure,
+					Attributes:  mainAttributes,
+					TargetPort:  exposedTargetPort,
+					Annotations: annotations,
+				}
+				nonExposedEndpoint := controllerv1alpha1.Endpoint{
+					Name:       nonExposedEndpointName,
+					Exposure:   controllerv1alpha1.NoneEndpointExposure,
+					TargetPort: nonExposedTargetPort,
+				}
+				discoverableEndpoint := controllerv1alpha1.Endpoint{
+					Name:        discoverableEndpointName,
+					Exposure:    controllerv1alpha1.PublicEndpointExposure,
+					Attributes:  discoverableAttributes,
+					TargetPort:  discoverableTargetPort,
+					Annotations: annotations,
+				}
+				machineEndpointsMap := map[string]controllerv1alpha1.EndpointList{
+					testMachineName: {
+						exposedEndpoint,
+						nonExposedEndpoint,
+						discoverableEndpoint,
+					},
+				}
+
+				dwr := &controllerv1alpha1.DevWorkspaceRouting{
+					Spec: controllerv1alpha1.DevWorkspaceRoutingSpec{
+						DevWorkspaceId: testWorkspaceID,
+						RoutingClass:   controllerv1alpha1.DevWorkspaceRoutingGatewayAPI,
+						Endpoints:      machineEndpointsMap,
+						PodSelector: map[string]string{
+							constants.DevWorkspaceIDLabel: testWorkspaceID,
+						},
+					},
+				}
+
+				dwr.SetName(devWorkspaceRoutingName)
+				dwr.SetNamespace(testNamespace)
+
+				Expect(k8sClient.Create(ctx, dwr)).Should(Succeed())
+			})
+
+			AfterEach(func() {
+				config.SetGlobalConfigForTesting(testControllerCfg)
+				deleteDevWorkspaceRouting(devWorkspaceRoutingName)
+				deleteService(common.ServiceName(testWorkspaceID), testNamespace)
+				deleteService(common.EndpointName(discoverableEndpointName), testNamespace)
+				deleteHTTPRoute(exposedEndPointName, testNamespace, false)
+				deleteHTTPRoute(exposedEndPointName, testNamespace, true)
+				deleteHTTPRoute(discoverableEndpointName, testNamespace, false)
+				deleteHTTPRoute(discoverableEndpointName, testNamespace, true)
+				// The mutation test adds an extra endpoint; clean its routes too (no-op when absent).
+				deleteHTTPRoute(addedEndpointName, testNamespace, false)
+				deleteHTTPRoute(addedEndpointName, testNamespace, true)
+			})
+
+			It("Gets Ready Status with Gateway API", func() {
+				By("Simulating the Gateway controller accepting the backend HTTPRoutes")
+				markBackendHTTPRouteAccepted(exposedEndPointName)
+				markBackendHTTPRouteAccepted(discoverableEndpointName)
+
+				By("Checking DevWorkspaceRouting Status is updated to Ready")
+				dwrNamespacedName := namespacedName(devWorkspaceRoutingName, testNamespace)
+				createdDWR := &controllerv1alpha1.DevWorkspaceRouting{}
+				Eventually(func() (phase controllerv1alpha1.DevWorkspaceRoutingPhase, err error) {
+					if err := k8sClient.Get(ctx, dwrNamespacedName, createdDWR); err != nil {
+						return "", err
+					}
+					return createdDWR.Status.Phase, nil
+				}, timeout, interval).Should(Equal(controllerv1alpha1.RoutingReady), "DevWorkspaceRouting should have Ready phase")
+				Expect(createdDWR.Status.Message).ShouldNot(BeNil(), "Status message should be set for preparing DevWorkspaceRoutings")
+				Expect(createdDWR.Status.Message).Should(Equal("DevWorkspaceRouting prepared"), "Status message should indicate that the DevWorkspaceRouting is prepared")
+
+				By("Checking ExposedEndpoints has the exact expected URLs and attributes")
+				mainAttributes := controllerv1alpha1.Attributes{}
+				mainAttributes.PutString("type", "main")
+				discoverableAttributes := controllerv1alpha1.Attributes{}
+				discoverableAttributes.PutBoolean(string(controllerv1alpha1.DiscoverableAttribute), true)
+				exposedHost := common.EndpointHostname("test-environment-cluster-suffix", testWorkspaceID, common.EndpointName(exposedEndPointName), exposedTargetPort)
+				discoverableHost := common.EndpointHostname("test-environment-cluster-suffix", testWorkspaceID, common.EndpointName(discoverableEndpointName), discoverableTargetPort)
+
+				Expect(createdDWR.Status.ExposedEndpoints).Should(HaveLen(1), "exposed endpoints should be grouped under the single machine")
+				Expect(createdDWR.Status.ExposedEndpoints[testMachineName]).Should(Equal(controllerv1alpha1.ExposedEndpointList{
+					{Name: exposedEndPointName, Url: "https://" + exposedHost, Attributes: mainAttributes},
+					{Name: discoverableEndpointName, Url: "https://" + discoverableHost, Attributes: discoverableAttributes},
+				}), "ExposedEndpoints should have exact https URLs and attributes for each public endpoint (and omit the non-exposed endpoint)")
+			})
+
+			It("Creates services", func() {
+				createdDWR := getExistingDevWorkspaceRouting(devWorkspaceRoutingName)
+
+				By("Checking single service is created for all exposed endpoints")
+				createdService := &corev1.Service{}
+				serviceNamespacedName := namespacedName(common.ServiceName(testWorkspaceID), testNamespace)
+				Eventually(func() bool {
+					err := k8sClient.Get(ctx, serviceNamespacedName, createdService)
+					return err == nil
+				}, timeout, interval).Should(BeTrue(), "Service should exist in cluster")
+				Expect(createdService.Spec.Selector).Should(Equal(createdDWR.Spec.PodSelector), "Service should have pod selector from DevWorkspace metadata")
+				Expect(createdService.Labels).Should(Equal(ExpectedLabels), "Service should contain DevWorkspace ID label")
+				expectedOwnerReference := devWorkspaceRoutingOwnerRef(createdDWR)
+				Expect(createdService.OwnerReferences).Should(ContainElement(expectedOwnerReference), "Service should be owned by DevWorkspaceRouting")
+
+				By("Checking service has expected ports")
+				var expectedServicePorts []corev1.ServicePort
+				expectedServicePorts = append(expectedServicePorts, corev1.ServicePort{
+					Name:       common.EndpointName(exposedEndPointName),
+					Protocol:   corev1.ProtocolTCP,
+					Port:       int32(exposedTargetPort),
+					TargetPort: intstr.FromInt(exposedTargetPort),
+				})
+
+				expectedServicePorts = append(expectedServicePorts, corev1.ServicePort{
+					Name:       common.EndpointName(discoverableEndpointName),
+					Protocol:   corev1.ProtocolTCP,
+					Port:       int32(discoverableTargetPort),
+					TargetPort: intstr.FromInt(discoverableTargetPort),
+				})
+
+				Expect(len(createdService.Spec.Ports)).Should(Equal(2), fmt.Sprintf("Only two ports should be exposed: %s and %s", exposedEndPointName, discoverableEndpointName))
+				Expect(createdService.Spec.Ports).Should(Equal(expectedServicePorts), "Service should contain expected ports")
+
+				By("Checking service is created for discoverable endpoint")
+				discoverableEndpointService := &corev1.Service{}
+				discoverableEndpointServiceNamespacedName := namespacedName(common.EndpointName(discoverableEndpointName), testNamespace)
+				Eventually(func() bool {
+					err := k8sClient.Get(ctx, discoverableEndpointServiceNamespacedName, discoverableEndpointService)
+					return err == nil
+				}, timeout, interval).Should(BeTrue(), "Service for discoverable endpoint should exist in cluster")
+				Expect(len(discoverableEndpointService.Spec.Ports)).Should(Equal(1), "Service for discoverable endpoint should only have a single port")
+				Expect(discoverableEndpointService.Spec.Ports[0].Port).Should(Equal(int32(discoverableTargetPort)))
+				Expect(discoverableEndpointService.Spec.Ports[0].TargetPort).Should(Equal(intstr.FromInt(discoverableTargetPort)))
+				Expect(discoverableEndpointService.ObjectMeta.Annotations).Should(HaveKeyWithValue(constants.DevWorkspaceDiscoverableServiceAnnotation, "true"), "Service type should have discoverable service annotation")
+			})
+
+			It("Creates HTTPRoutes", func() {
+				createdDWR := getExistingDevWorkspaceRouting(devWorkspaceRoutingName)
+
+				By("Checking HTTPS HTTPRoute is created for exposed endpoint")
+				createdHTTPRoute := gwapiv1.HTTPRoute{}
+				httpRouteNamespacedName := namespacedName(common.RouteName(testWorkspaceID, exposedEndPointName), testNamespace)
+				Eventually(func() bool {
+					err := k8sClient.Get(ctx, httpRouteNamespacedName, &createdHTTPRoute)
+					return err == nil
+				}, timeout, interval).Should(BeTrue(), "HTTPRoute should exist in cluster")
+
+				Expect(createdHTTPRoute.Labels).Should(Equal(ExpectedLabels), "HTTPRoute should contain DevWorkspace ID label")
+				expectedOwnerReference := devWorkspaceRoutingOwnerRef(createdDWR)
+				Expect(createdHTTPRoute.OwnerReferences).Should(ContainElement(expectedOwnerReference), "HTTPRoute should be owned by DevWorkspaceRouting")
+				Expect(createdHTTPRoute.ObjectMeta.Annotations).Should(HaveKeyWithValue(constants.DevWorkspaceEndpointNameAnnotation, exposedEndPointName), "HTTPRoute should have endpoint name annotation")
+				Expect(createdHTTPRoute.ObjectMeta.Annotations).Should(HaveKeyWithValue(endpointAnnotationKey, endpointAnnotationValue), "HTTPRoute should have annotation from endpoint")
+
+				By("Checking HTTPRoute has correct hostnames")
+				expectedHostname := common.EndpointHostname("test-environment-cluster-suffix", testWorkspaceID, common.EndpointName(exposedEndPointName), exposedTargetPort)
+				Expect(createdHTTPRoute.Spec.Hostnames).Should(ContainElement(gwapiv1.Hostname(expectedHostname)), "HTTPRoute should have expected hostname")
+
+				By("Checking HTTPRoute has correct ParentRefs pointing to Gateway")
+				Expect(len(createdHTTPRoute.Spec.ParentRefs)).Should(Equal(1), "HTTPRoute should have one parent reference")
+				parentRef := createdHTTPRoute.Spec.ParentRefs[0]
+				Expect(string(parentRef.Name)).Should(Equal(gatewayName), "HTTPRoute should reference the configured Gateway")
+				Expect(parentRef.Namespace).ShouldNot(BeNil(), "HTTPRoute parent reference should set the Gateway namespace")
+				Expect(*parentRef.Namespace).Should(Equal(gwapiv1.Namespace(gatewayNamespace)), "HTTPRoute should reference Gateway in correct namespace")
+				Expect(parentRef.Port).ShouldNot(BeNil(), "HTTPRoute parent reference should set the Gateway listener port")
+				Expect(*parentRef.Port).Should(Equal(gwapiv1.PortNumber(443)), "HTTPS HTTPRoute should reference port 443")
+
+				By("Checking HTTPRoute points to service backend")
+				createdService := &corev1.Service{}
+				serviceNamespacedName := namespacedName(common.ServiceName(testWorkspaceID), testNamespace)
+				Eventually(func() bool {
+					err := k8sClient.Get(ctx, serviceNamespacedName, createdService)
+					return err == nil
+				}, timeout, interval).Should(BeTrue(), "Service should exist in cluster")
+
+				Expect(len(createdHTTPRoute.Spec.Rules)).Should(BeNumerically(">", 0), "HTTPRoute should have at least one rule")
+				rule := createdHTTPRoute.Spec.Rules[0]
+				Expect(len(rule.BackendRefs)).Should(Equal(1), "HTTPRoute rule should have one backend reference")
+				backendRef := rule.BackendRefs[0]
+				Expect(string(backendRef.Name)).Should(Equal(createdService.Name), "HTTPRoute backend should reference the service")
+				Expect(backendRef.Port).ShouldNot(BeNil(), "HTTPRoute backend reference should set the port")
+				Expect(*backendRef.Port).Should(Equal(gwapiv1.PortNumber(exposedTargetPort)), "HTTPRoute backend port should match endpoint target port")
+
+				By("Checking HTTP redirect HTTPRoute is created")
+				httpRedirectRoute := gwapiv1.HTTPRoute{}
+				httpRedirectRouteNamespacedName := namespacedName(redirectRouteName(exposedEndPointName), testNamespace)
+				Eventually(func() bool {
+					err := k8sClient.Get(ctx, httpRedirectRouteNamespacedName, &httpRedirectRoute)
+					return err == nil
+				}, timeout, interval).Should(BeTrue(), "HTTP redirect HTTPRoute should exist in cluster")
+
+				Expect(httpRedirectRoute.Labels).Should(Equal(ExpectedLabels), "HTTP redirect HTTPRoute should contain DevWorkspace ID label")
+				Expect(httpRedirectRoute.OwnerReferences).Should(ContainElement(expectedOwnerReference), "HTTP redirect HTTPRoute should be owned by DevWorkspaceRouting")
+				Expect(httpRedirectRoute.Spec.Hostnames).Should(ContainElement(gwapiv1.Hostname(expectedHostname)), "HTTP redirect HTTPRoute should have expected hostname")
+				Expect(len(httpRedirectRoute.Spec.ParentRefs)).Should(Equal(1), "HTTP redirect HTTPRoute should have one parent reference")
+				httpParentRef := httpRedirectRoute.Spec.ParentRefs[0]
+				Expect(httpParentRef.Port).ShouldNot(BeNil(), "HTTP redirect parent reference should set the port")
+				Expect(*httpParentRef.Port).Should(Equal(gwapiv1.PortNumber(80)), "HTTP redirect HTTPRoute should reference port 80")
+
+				By("Checking HTTP redirect HTTPRoute has redirect filter")
+				Expect(len(httpRedirectRoute.Spec.Rules)).Should(BeNumerically(">", 0), "HTTP redirect HTTPRoute should have at least one rule")
+				httpRule := httpRedirectRoute.Spec.Rules[0]
+				Expect(len(httpRule.Filters)).Should(BeNumerically(">", 0), "HTTP redirect rule should have filters")
+				var hasRedirectFilter bool
+				for _, filter := range httpRule.Filters {
+					if filter.Type == gwapiv1.HTTPRouteFilterRequestRedirect {
+						hasRedirectFilter = true
+						Expect(filter.RequestRedirect).ShouldNot(BeNil(), "Redirect filter should have RequestRedirect configuration")
+						Expect(filter.RequestRedirect.Scheme).ShouldNot(BeNil(), "Redirect filter should set scheme")
+						Expect(*filter.RequestRedirect.Scheme).Should(Equal("https"), "Redirect should be to HTTPS")
+						Expect(filter.RequestRedirect.StatusCode).ShouldNot(BeNil(), "Redirect filter should set status code")
+						Expect(*filter.RequestRedirect.StatusCode).Should(Equal(301), "Redirect should use 301 status code")
+					}
+				}
+				Expect(hasRedirectFilter).Should(BeTrue(), "HTTP redirect HTTPRoute should have a redirect filter")
+
+				By("Checking HTTPRoutes are created for discoverable endpoint")
+				discoverableHTTPRoute := gwapiv1.HTTPRoute{}
+				discoverableHTTPRouteNN := namespacedName(common.RouteName(testWorkspaceID, discoverableEndpointName), testNamespace)
+				Eventually(func() bool {
+					err := k8sClient.Get(ctx, discoverableHTTPRouteNN, &discoverableHTTPRoute)
+					return err == nil
+				}, timeout, interval).Should(BeTrue(), "HTTPRoute for discoverable endpoint should exist in cluster")
+				Expect(discoverableHTTPRoute.Labels).Should(Equal(ExpectedLabels), "Discoverable HTTPRoute should contain DevWorkspace ID label")
+				Expect(discoverableHTTPRoute.OwnerReferences).Should(ContainElement(expectedOwnerReference), "Discoverable HTTPRoute should be owned by DevWorkspaceRouting")
+				Expect(discoverableHTTPRoute.ObjectMeta.Annotations).Should(HaveKeyWithValue(constants.DevWorkspaceEndpointNameAnnotation, discoverableEndpointName), "Discoverable HTTPRoute should have endpoint name annotation")
+
+				By("Checking HTTPRoute is not created for non-exposed endpoint")
+				nonExposedHTTPRoute := gwapiv1.HTTPRoute{}
+				nonExposedHTTPRouteNamespacedName := namespacedName(common.RouteName(testWorkspaceID, nonExposedEndpointName), testNamespace)
+				Eventually(func() bool {
+					err := k8sClient.Get(ctx, nonExposedHTTPRouteNamespacedName, &nonExposedHTTPRoute)
+					return k8sErrors.IsNotFound(err)
+				}, timeout, interval).Should(BeTrue(), "HTTPRoute for non-exposed endpoint should not exist in cluster")
+			})
+
+			It("Reconciles spec changes by adding and removing HTTPRoutes", func() {
+				By("Waiting for the initial backend HTTPRoute to exist")
+				initialBackendNN := namespacedName(common.RouteName(testWorkspaceID, exposedEndPointName), testNamespace)
+				Eventually(func() error {
+					return k8sClient.Get(ctx, initialBackendNN, &gwapiv1.HTTPRoute{})
+				}, timeout, interval).Should(Succeed(), "initial backend HTTPRoute should exist")
+
+				By("Adding a new public endpoint to the DevWorkspaceRouting spec")
+				Eventually(func() error {
+					dwr := &controllerv1alpha1.DevWorkspaceRouting{}
+					if err := k8sClient.Get(ctx, namespacedName(devWorkspaceRoutingName, testNamespace), dwr); err != nil {
+						return err
+					}
+					dwr.Spec.Endpoints[testMachineName] = append(dwr.Spec.Endpoints[testMachineName], controllerv1alpha1.Endpoint{
+						Name:       addedEndpointName,
+						Exposure:   controllerv1alpha1.PublicEndpointExposure,
+						TargetPort: addedTargetPort,
+					})
+					return k8sClient.Update(ctx, dwr)
+				}, timeout, interval).Should(Succeed(), "should be able to add an endpoint to the routing spec")
+
+				By("Checking backend and redirect HTTPRoutes are created for the added endpoint")
+				addedBackendNN := namespacedName(common.RouteName(testWorkspaceID, addedEndpointName), testNamespace)
+				Eventually(func() error {
+					return k8sClient.Get(ctx, addedBackendNN, &gwapiv1.HTTPRoute{})
+				}, timeout, interval).Should(Succeed(), "a backend HTTPRoute should be created for the added endpoint")
+				addedRedirectNN := namespacedName(redirectRouteName(addedEndpointName), testNamespace)
+				Eventually(func() error {
+					return k8sClient.Get(ctx, addedRedirectNN, &gwapiv1.HTTPRoute{})
+				}, timeout, interval).Should(Succeed(), "a redirect HTTPRoute should be created for the added endpoint")
+
+				By("Removing the added endpoint again")
+				Eventually(func() error {
+					dwr := &controllerv1alpha1.DevWorkspaceRouting{}
+					if err := k8sClient.Get(ctx, namespacedName(devWorkspaceRoutingName, testNamespace), dwr); err != nil {
+						return err
+					}
+					kept := controllerv1alpha1.EndpointList{}
+					for _, ep := range dwr.Spec.Endpoints[testMachineName] {
+						if ep.Name != addedEndpointName {
+							kept = append(kept, ep)
+						}
+					}
+					dwr.Spec.Endpoints[testMachineName] = kept
+					return k8sClient.Update(ctx, dwr)
+				}, timeout, interval).Should(Succeed(), "should be able to remove the added endpoint")
+
+				By("Checking the added endpoint's HTTPRoutes are deleted and the original remains")
+				Eventually(func() bool {
+					err := k8sClient.Get(ctx, addedBackendNN, &gwapiv1.HTTPRoute{})
+					return k8sErrors.IsNotFound(err)
+				}, timeout, interval).Should(BeTrue(), "backend HTTPRoute for the removed endpoint should be deleted")
+				Eventually(func() bool {
+					err := k8sClient.Get(ctx, addedRedirectNN, &gwapiv1.HTTPRoute{})
+					return k8sErrors.IsNotFound(err)
+				}, timeout, interval).Should(BeTrue(), "redirect HTTPRoute for the removed endpoint should be deleted")
+				Expect(k8sClient.Get(ctx, initialBackendNN, &gwapiv1.HTTPRoute{})).Should(Succeed(), "the original endpoint's HTTPRoute should remain")
+			})
+		})
 	})
 
 	Context("Failure cases", func() {
@@ -556,6 +881,62 @@ var _ = Describe("DevWorkspaceRouting Controller", func() {
 				}
 				return updatedDWR.Status.Phase, nil
 			}, timeout, interval).Should(Equal(controllerv1alpha1.RoutingFailed), "DevWorkspaceRouting should be in failed phase")
+		})
+
+		It("Fails DevWorkspaceRouting with gateway-api routing class when Gateway API not installed", func() {
+			By("Setting Gateway API as not installed")
+			infrastructure.SetGatewayAPIInstalledForTesting(false)
+			defer infrastructure.SetGatewayAPIInstalledForTesting(true)
+
+			By("Updating DevWorkspaceRouting to use gateway-api routing class")
+			Eventually(func() error {
+				createdDWR := getReadyDevWorkspaceRouting(devWorkspaceRoutingName)
+				createdDWR.Spec.RoutingClass = controllerv1alpha1.DevWorkspaceRoutingGatewayAPI
+				return k8sClient.Update(ctx, createdDWR)
+			}, timeout, interval).Should(Succeed(), "DevWorkspaceRouting routing class should be updated on cluster")
+
+			By("Checking that the DevWorkspaceRouting has the failed status")
+			dwrNamespacedName := namespacedName(devWorkspaceRoutingName, testNamespace)
+			updatedDWR := &controllerv1alpha1.DevWorkspaceRouting{}
+			Eventually(func() (bool, error) {
+				err := k8sClient.Get(ctx, dwrNamespacedName, updatedDWR)
+				if err != nil {
+					return false, err
+				}
+				return updatedDWR.Status.Phase == controllerv1alpha1.RoutingFailed, nil
+			}, timeout, interval).Should(BeTrue(), "DevWorkspaceRouting should be in failed phase")
+			Expect(updatedDWR.Status.Message).Should(ContainSubstring("requires Gateway API CRDs to be installed"),
+				"failure message should identify the missing Gateway API CRDs as the cause")
+		})
+
+		It("Fails DevWorkspaceRouting with gateway-api routing class when gatewayRef not configured", func() {
+			By("Configuring operator without gatewayRef")
+			dwoc := testControllerCfg.DeepCopy()
+			dwoc.Routing = &controllerv1alpha1.RoutingConfig{
+				ClusterHostSuffix:   "test-environment-cluster-suffix",
+				DefaultRoutingClass: string(controllerv1alpha1.DevWorkspaceRoutingGatewayAPI),
+			}
+			config.SetGlobalConfigForTesting(dwoc)
+
+			By("Updating DevWorkspaceRouting to use gateway-api routing class")
+			Eventually(func() error {
+				createdDWR := getReadyDevWorkspaceRouting(devWorkspaceRoutingName)
+				createdDWR.Spec.RoutingClass = controllerv1alpha1.DevWorkspaceRoutingGatewayAPI
+				return k8sClient.Update(ctx, createdDWR)
+			}, timeout, interval).Should(Succeed(), "DevWorkspaceRouting routing class should be updated on cluster")
+
+			By("Checking that the DevWorkspaceRouting has the failed status")
+			dwrNamespacedName := namespacedName(devWorkspaceRoutingName, testNamespace)
+			updatedDWR := &controllerv1alpha1.DevWorkspaceRouting{}
+			Eventually(func() (bool, error) {
+				err := k8sClient.Get(ctx, dwrNamespacedName, updatedDWR)
+				if err != nil {
+					return false, err
+				}
+				return updatedDWR.Status.Phase == controllerv1alpha1.RoutingFailed, nil
+			}, timeout, interval).Should(BeTrue(), "DevWorkspaceRouting should be in failed phase")
+			Expect(updatedDWR.Status.Message).Should(ContainSubstring("gatewayRef to be set"),
+				"failure message should identify the missing gatewayRef as the cause")
 		})
 	})
 })

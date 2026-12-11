@@ -120,6 +120,43 @@ type BackupCronJobConfig struct {
 	BackoffLimit *int32 `json:"backoffLimit,omitempty"`
 }
 
+// GatewayReference defines a reference to a Gateway API Gateway resource
+// that HTTPRoutes should attach to via parentRefs.
+type GatewayReference struct {
+	// Name is the name of the Gateway resource
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
+	Name string `json:"name"`
+	// Namespace is the namespace of the Gateway resource.
+	// If not specified, HTTPRoutes will reference a Gateway in the same namespace
+	// as the DevWorkspace.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Namespace *string `json:"namespace,omitempty"`
+	// HTTPListenerName is the name (sectionName) of the Gateway listener that serves plaintext
+	// HTTP traffic, used by the HTTP-to-HTTPS redirect HTTPRoutes. Selecting a listener by name is
+	// the recommended way to target a specific Gateway listener. If not specified, the redirect
+	// routes attach to the Gateway's port 80 listener instead.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	HTTPListenerName *string `json:"httpListenerName,omitempty"`
+	// HTTPSListenerName is the name (sectionName) of the Gateway listener that serves HTTPS
+	// traffic, used by the backend HTTPRoutes. Selecting a listener by name is the recommended way
+	// to target a specific Gateway listener. If not specified, the backend routes attach to the
+	// Gateway's port 443 listener instead.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	HTTPSListenerName *string `json:"httpsListenerName,omitempty"`
+}
+
 type RoutingConfig struct {
 	// DefaultRoutingClass specifies the routingClass to be used when a DevWorkspace
 	// specifies an empty `.spec.routingClass`. Supported routingClasses can be defined
@@ -128,6 +165,11 @@ type RoutingConfig struct {
 	// ClusterHostSuffix is the hostname suffix to be used for DevWorkspace endpoints.
 	// On OpenShift, the DevWorkspace Operator will attempt to determine the appropriate
 	// value automatically. Must be specified on Kubernetes.
+	//
+	// When defaultRoutingClass is "gateway-api", this value is NOT auto-discovered (the
+	// discovered value is the OpenShift router domain, which does not route to the Gateway)
+	// and must be set explicitly to a domain whose wildcard DNS ("*.<clusterHostSuffix>")
+	// resolves to the configured Gateway.
 	ClusterHostSuffix string `json:"clusterHostSuffix,omitempty"`
 	// ProxyConfig defines the proxy settings that should be used for all DevWorkspaces.
 	// These values are propagated to workspace containers as environment variables.
@@ -145,6 +187,24 @@ type RoutingConfig struct {
 	// TLSCertificateConfigmapRef defines the name and namespace of the configmap with a certificate to inject into the
 	// HTTP client.
 	TLSCertificateConfigmapRef *ConfigmapReference `json:"tlsCertificateConfigmapRef,omitempty"`
+	// GatewayRef defines a reference to a Gateway API Gateway resource that HTTPRoutes
+	// should attach to when using the 'gateway-api' routing class. This field is required
+	// when routingClass is set to 'gateway-api'. The referenced Gateway must be provisioned
+	// by the cluster administrator before workspaces can use Gateway API routing.
+	//
+	// Administrator prerequisites when using the gateway-api routing class:
+	//   - The Gateway is typically provisioned in a dedicated infrastructure namespace; set
+	//     gatewayRef.namespace accordingly (it defaults to the workspace namespace).
+	//   - For HTTPRoutes to attach across namespaces, the Gateway listener must permit them
+	//     via its allowedRoutes configuration; the operator does not set this.
+	//   - Wildcard DNS for "*.<clusterHostSuffix>" must resolve to the Gateway.
+	//
+	// Changing gatewayRef re-points the HTTPRoutes of existing workspaces to the new Gateway on
+	// their next reconcile; the routes are updated in place, so the previously referenced Gateway
+	// no longer has them attached. The change is not pushed to existing workspaces immediately, and
+	// endpoints may be briefly unreachable while the new Gateway programs the routes.
+	// +kubebuilder:validation:Optional
+	GatewayRef *GatewayReference `json:"gatewayRef,omitempty"`
 }
 
 // OverrideConfig defines configuration options for controlling which fields are restricted

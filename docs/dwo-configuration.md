@@ -48,6 +48,76 @@ Configuration specified as above will be merged into the default global configur
 Note that fields set in the global configuration cannot be cleared (reset to unset) by a workspace-specific
 configuration, as the merge strategy only overrides fields that are explicitly set.
 
+## Configuring the `gateway-api` routing class
+
+The `gateway-api` routing class exposes workspace endpoints using the Kubernetes [Gateway API](https://gateway-api.sigs.k8s.io/).
+For each `public` endpoint it creates two `HTTPRoute` objects that attach, via `parentRefs`, to a `Gateway` that a
+cluster administrator provisions out of band:
+
+- a route on the HTTP listener that redirects to HTTPS (HTTP `301`), and
+- a route on the HTTPS listener that forwards traffic to the workspace `Service` (with a long request timeout so
+  interactive sessions are not cut off).
+
+TLS is terminated at the `Gateway`, so every exposed endpoint URL is reported as `https`/`wss` regardless of the
+endpoint's `secure` flag. Only HTTP-family endpoints (`http`, `https`, `ws`, `wss`) are exposed; `tcp`/`udp` endpoints
+are skipped. A workspace is reported ready only once the Gateway controller has `Accepted` the backend route and
+resolved its `backendRefs`.
+
+### Enabling the class
+
+Select the class either as the operator default (`config.routing.defaultRoutingClass: gateway-api`) or per workspace
+(`DevWorkspaceRouting.spec.routingClass: gateway-api`). The Gateway API CRDs must be installed on the cluster; their
+presence is detected only at operator startup, so if they are installed later the operator must be restarted.
+
+When `defaultRoutingClass` is `gateway-api`, the operator configuration is validated up front and rejected if
+`gatewayRef` is missing or `clusterHostSuffix` is empty.
+
+### Required configuration
+
+- `config.routing.gatewayRef` — reference to the `Gateway` the HTTPRoutes attach to:
+  - `name` (required) and `namespace` (defaults to the workspace namespace; the Gateway is usually in an
+    infrastructure namespace, so this normally must be set explicitly).
+  - `httpListenerName` / `httpsListenerName` (optional) — attach to specific Gateway listeners by `sectionName`.
+    When unset, the routes fall back to selecting listeners by port `80`/`443`, so the Gateway must then listen on
+    those ports.
+- `config.routing.clusterHostSuffix` — **required** for this class and **not** auto-discovered. Unlike the
+  router-backed classes (`basic`, `cluster-tls`) which can derive the suffix from the OpenShift router, the
+  `gateway-api` class bypasses the router, so the router domain would point at the wrong place. `*.<clusterHostSuffix>`
+  must resolve to the `Gateway`.
+
+### Administrator prerequisites
+
+- The referenced `Gateway` exists with an HTTP listener and an HTTPS listener (on ports `80`/`443`, or on the
+  listeners named by `httpListenerName`/`httpsListenerName`), and the HTTPS listener has a TLS certificate.
+- The listeners' `allowedRoutes` permit `HTTPRoute`s from the workspace namespace (the operator cannot set this).
+- Wildcard DNS `*.<clusterHostSuffix>` points at the `Gateway`'s address.
+
+### Changing `gatewayRef`
+
+Changing `gatewayRef` affects only workspaces reconciled after the change. Existing workspaces keep their current
+HTTPRoutes until they are restarted (or otherwise reconciled), at which point their routes are updated to attach to
+the new `Gateway`.
+
+### Example
+
+```yaml
+apiVersion: controller.devfile.io/v1alpha1
+kind: DevWorkspaceOperatorConfig
+metadata:
+  name: devworkspace-operator-config
+  namespace: $OPERATOR_INSTALL_NAMESPACE
+config:
+  routing:
+    defaultRoutingClass: gateway-api
+    clusterHostSuffix: apps.gateway.example.com
+    gatewayRef:
+      name: devworkspace-gateway
+      namespace: openshift-gateway
+      # Optional: attach to named listeners instead of ports 80/443
+      # httpListenerName: http
+      # httpsListenerName: https
+```
+
 ## Configuring workspace pod scheduling
 
 The following: [pod affinity](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#inter-pod-affinity-and-anti-affinity),

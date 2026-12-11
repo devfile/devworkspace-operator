@@ -105,6 +105,11 @@ var httpRouteDiffOpts = cmp.Options{
 	cmpopts.IgnoreFields(gwapiv1.BackendRef{}, "Weight"),
 	cmpopts.IgnoreFields(gwapiv1.BackendObjectReference{}, "Group", "Kind"),
 	cmpopts.IgnoreFields(gwapiv1.ParentReference{}, "Group", "Kind"),
+	// rules[].timeouts requires Gateway API >= v1.1 (standard channel). On an older HTTPRoute CRD the
+	// API server silently drops the field on create, which would otherwise make every diff see a
+	// difference and update the route in a loop. Ignoring the field avoids that reconcile loop; the
+	// value is a constant (httpRouteRequestTimeout) so there is nothing meaningful to reconcile anyway.
+	cmpopts.IgnoreFields(gwapiv1.HTTPRouteRule{}, "Timeouts"),
 }
 
 func getNameFromEnvFrom(source corev1.EnvFromSource) string {

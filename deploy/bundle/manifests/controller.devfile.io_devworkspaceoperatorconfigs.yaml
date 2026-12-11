@@ -75,6 +75,11 @@ spec:
                         - For HTTPRoutes to attach across namespaces, the Gateway listener must permit them
                           via its allowedRoutes configuration; the operator does not set this.
                         - Wildcard DNS for "*.<clusterHostSuffix>" must resolve to the Gateway.
+
+                      Changing gatewayRef re-points the HTTPRoutes of existing workspaces to the new Gateway on
+                      their next reconcile; the routes are updated in place, so the previously referenced Gateway
+                      no longer has them attached. The change is not pushed to existing workspaces immediately, and
+                      endpoints may be briefly unreachable while the new Gateway programs the routes.
                     properties:
                       httpListenerName:
                         description: |-

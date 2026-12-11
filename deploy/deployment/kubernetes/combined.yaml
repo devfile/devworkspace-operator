@@ -42,6 +42,57 @@ spec:
                   This option should generally not be enabled, as any capabilites are subject
                   to removal without notice.
                 type: boolean
+              openshell:
+                description: |-
+                  OpenShell defines configuration options for the optional OpenShell Gateway
+                  integration. When unset, the integration is disabled.
+                  This setting is only read from the global DevWorkspaceOperatorConfig, which has
+                  the name 'devworkspace-operator-config' and exists in the same namespace where the
+                  DevWorkspaceOperator is deployed. It is ignored in any other DevWorkspaceOperatorConfig.
+                properties:
+                  gatewayAddress:
+                    description: GatewayAddress is the host:port of the OpenShell
+                      Gateway gRPC endpoint.
+                    type: string
+                  oidc:
+                    description: OIDC configures how the operator authenticates to
+                      the gateway.
+                    properties:
+                      audience:
+                        description: Audience is the optional OAuth2 audience.
+                        type: string
+                      clientID:
+                        description: ClientID is the OAuth2 client ID of the operator.
+                        type: string
+                      clientSecretName:
+                        description: |-
+                          ClientSecretName names a Secret in the operator namespace whose
+                          client-secret key holds the OAuth2 client secret.
+                        type: string
+                      issuer:
+                        description: |-
+                          Issuer is the https URL of the OIDC issuer that grants tokens for the
+                          gateway. Its certificate is verified against the system certificate
+                          roots and the ConfigMap referenced by routing.tlsCertificateConfigmapRef.
+                        type: string
+                    type: object
+                  tlsCertificateConfigmapRef:
+                    description: |-
+                      TLSCertificateConfigmapRef references a ConfigMap whose ca.crt key
+                      holds the CA bundle used to verify the gateway. When unset, the gateway
+                      is verified against the system certificate roots.
+                    properties:
+                      name:
+                        description: Name is the name of the configmap
+                        type: string
+                      namespace:
+                        description: Namespace is the namespace of the configmap
+                        type: string
+                    required:
+                    - name
+                    - namespace
+                    type: object
+                type: object
               routing:
                 description: Routing defines configuration options related to DevWorkspace
                   networking
@@ -29907,6 +29958,8 @@ spec:
         - mountPath: /tmp/k8s-webhook-server/serving-certs
           name: webhook-tls-certs
           readOnly: true
+        - mountPath: /tmp/openshell-gateway-cert
+          name: openshell-gateway-cert
       serviceAccountName: devworkspace-controller-serviceaccount
       terminationGracePeriodSeconds: 10
       volumes:
@@ -29914,6 +29967,10 @@ spec:
         secret:
           defaultMode: 420
           secretName: devworkspace-operator-webhook-cert
+      - emptyDir:
+          medium: Memory
+          sizeLimit: 1Mi
+        name: openshell-gateway-cert
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate

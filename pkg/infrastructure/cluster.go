@@ -17,6 +17,7 @@ package infrastructure
 
 import (
 	"fmt"
+	"sync/atomic"
 
 	k8sErrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -36,9 +37,11 @@ const (
 
 var (
 	// current is the infrastructure that we're currently running on.
-	current               Type
-	initialized           = false
-	isGatewayAPIInstalled bool
+	current     Type
+	initialized = false
+	// isGatewayAPIInstalled is read by reconcilers from multiple goroutines while being set at
+	// initialization (and swapped in tests), so it is stored atomically to avoid a data race.
+	isGatewayAPIInstalled atomic.Bool
 )
 
 // Initialize attempts to determine the type of cluster its currently running on (OpenShift or Kubernetes). This function
@@ -52,7 +55,7 @@ func Initialize() error {
 		return fmt.Errorf("running on unsupported cluster")
 	}
 	current = infraType
-	isGatewayAPIInstalled = gatewayAPIInstalled
+	isGatewayAPIInstalled.Store(gatewayAPIInstalled)
 	initialized = true
 	return nil
 }
@@ -80,12 +83,12 @@ func IsGatewayAPIInstalled() bool {
 	if !initialized {
 		panic("Attempting to determine information about the cluster without initializing first")
 	}
-	return isGatewayAPIInstalled
+	return isGatewayAPIInstalled.Load()
 }
 
 // SetGatewayAPIInstalledForTesting is used to mock Gateway API availability in testing code.
 func SetGatewayAPIInstalledForTesting(installed bool) {
-	isGatewayAPIInstalled = installed
+	isGatewayAPIInstalled.Store(installed)
 }
 
 func detect() (Type, bool, error) {

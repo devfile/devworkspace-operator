@@ -21,6 +21,8 @@ import (
 	"github.com/devfile/devworkspace-operator/pkg/constants"
 	"github.com/devfile/devworkspace-operator/pkg/provision/sync"
 
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	gwapiv1 "sigs.k8s.io/gateway-api/apis/v1"
@@ -28,17 +30,17 @@ import (
 	controllerv1alpha1 "github.com/devfile/devworkspace-operator/apis/controller/v1alpha1"
 )
 
-func (r *DevWorkspaceRoutingReconciler) syncHTTPRoutes(routing *controllerv1alpha1.DevWorkspaceRouting, specHTTPRoutes []gwapiv1.HTTPRoute) (ok bool, clusterHTTPRoutes []gwapiv1.HTTPRoute, err error) {
+func (r *DevWorkspaceRoutingReconciler) syncHTTPRoutes(ctx context.Context, routing *controllerv1alpha1.DevWorkspaceRouting, specHTTPRoutes []gwapiv1.HTTPRoute) (ok bool, clusterHTTPRoutes []gwapiv1.HTTPRoute, err error) {
 	httpRoutesInSync := true
 
-	clusterHTTPRoutes, err = r.getClusterHTTPRoutes(routing)
+	clusterHTTPRoutes, err = r.getClusterHTTPRoutes(ctx, routing)
 	if err != nil {
 		return false, nil, err
 	}
 
-	toDelete := getHTTPRoutesToDelete(clusterHTTPRoutes, specHTTPRoutes)
+	toDelete := getHTTPRoutesToDelete(clusterHTTPRoutes, specHTTPRoutes, routing)
 	for _, httpRoute := range toDelete {
-		err := r.Delete(context.TODO(), &httpRoute)
+		err := r.Delete(ctx, &httpRoute)
 		if err != nil {
 			return false, nil, err
 		}
@@ -49,7 +51,7 @@ func (r *DevWorkspaceRoutingReconciler) syncHTTPRoutes(routing *controllerv1alph
 		Client: r.Client,
 		Scheme: r.Scheme,
 		Logger: r.Log.WithValues("Request.Namespace", routing.Namespace, "Request.Name", routing.Name),
-		Ctx:    context.TODO(),
+		Ctx:    ctx,
 	}
 
 	var updatedClusterHTTPRoutes []gwapiv1.HTTPRoute
@@ -72,7 +74,7 @@ func (r *DevWorkspaceRoutingReconciler) syncHTTPRoutes(routing *controllerv1alph
 	return httpRoutesInSync, updatedClusterHTTPRoutes, nil
 }
 
-func (r *DevWorkspaceRoutingReconciler) getClusterHTTPRoutes(routing *controllerv1alpha1.DevWorkspaceRouting) ([]gwapiv1.HTTPRoute, error) {
+func (r *DevWorkspaceRoutingReconciler) getClusterHTTPRoutes(ctx context.Context, routing *controllerv1alpha1.DevWorkspaceRouting) ([]gwapiv1.HTTPRoute, error) {
 	found := &gwapiv1.HTTPRouteList{}
 	labelSelector, err := labels.Parse(fmt.Sprintf("%s=%s", constants.DevWorkspaceIDLabel, routing.Spec.DevWorkspaceId))
 	if err != nil {
@@ -82,16 +84,30 @@ func (r *DevWorkspaceRoutingReconciler) getClusterHTTPRoutes(routing *controller
 		Namespace:     routing.Namespace,
 		LabelSelector: labelSelector,
 	}
-	err = r.List(context.TODO(), found, listOptions)
+	err = r.List(ctx, found, listOptions)
 	if err != nil {
+		// Gateway API support is detected once at startup. If the HTTPRoute CRD is removed while the
+		// operator is running, that cached detection stays true and listing HTTPRoutes starts failing
+		// with a no-matches error. Surface a clear, actionable message rather than a generic REST error.
+		if apimeta.IsNoMatchError(err) {
+			return nil, fmt.Errorf("the Gateway API HTTPRoute CRD is no longer available on the cluster; "+
+				"it was likely removed after the operator started. Restart the operator once the Gateway API "+
+				"CRDs are reinstalled: %w", err)
+		}
 		return nil, err
 	}
 	return found.Items, nil
 }
 
-func getHTTPRoutesToDelete(clusterHTTPRoutes, specHTTPRoutes []gwapiv1.HTTPRoute) []gwapiv1.HTTPRoute {
+// getHTTPRoutesToDelete returns the HTTPRoutes owned by this routing that are no longer desired. Routes
+// are only deleted when the routing is their controller owner, so a stale label alone never causes an
+// HTTPRoute the operator did not create for this routing to be removed.
+func getHTTPRoutesToDelete(clusterHTTPRoutes, specHTTPRoutes []gwapiv1.HTTPRoute, routing *controllerv1alpha1.DevWorkspaceRouting) []gwapiv1.HTTPRoute {
 	var toDelete []gwapiv1.HTTPRoute
 	for _, clusterHTTPRoute := range clusterHTTPRoutes {
+		if !metav1.IsControlledBy(&clusterHTTPRoute, routing) {
+			continue
+		}
 		if contains, _ := listContainsHTTPRouteByName(clusterHTTPRoute, specHTTPRoutes); !contains {
 			toDelete = append(toDelete, clusterHTTPRoute)
 		}

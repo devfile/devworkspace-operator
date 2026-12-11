@@ -501,6 +501,10 @@ var _ = Describe("DevWorkspaceRouting Controller", func() {
 			})
 
 			It("Gets Ready Status with Gateway API", func() {
+				By("Simulating the Gateway controller accepting the backend HTTPRoutes")
+				markBackendHTTPRouteAccepted(exposedEndPointName)
+				markBackendHTTPRouteAccepted(discoverableEndpointName)
+
 				By("Checking DevWorkspaceRouting Status is updated to Ready")
 				dwrNamespacedName := namespacedName(devWorkspaceRoutingName, testNamespace)
 				createdDWR := &controllerv1alpha1.DevWorkspaceRouting{}

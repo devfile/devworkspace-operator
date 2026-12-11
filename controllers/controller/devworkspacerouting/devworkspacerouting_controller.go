@@ -300,7 +300,7 @@ func (r *DevWorkspaceRoutingReconciler) Reconcile(ctx context.Context, req ctrl.
 	// listing HTTPRoutes fails, and since no HTTPRoutes can exist there is nothing to sync.
 	// This gate mirrors the Owns(&gwapiv1.HTTPRoute{}) watch registration in SetupWithManager.
 	if infrastructure.IsGatewayAPIInstalled() {
-		httpRoutesInSync, clusterHTTPRoutes, err := r.syncHTTPRoutes(instance, httpRoutes)
+		httpRoutesInSync, clusterHTTPRoutes, err := r.syncHTTPRoutes(ctx, instance, httpRoutes)
 		if err != nil {
 			failError := &sync.UnrecoverableSyncError{}
 			if errors.As(err, &failError) {

@@ -17,14 +17,15 @@ import (
 	"fmt"
 	"time"
 
-	controllerv1alpha1 "github.com/devfile/devworkspace-operator/apis/controller/v1alpha1"
-	"github.com/devfile/devworkspace-operator/pkg/common"
-	"github.com/devfile/devworkspace-operator/pkg/constants"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	routeV1 "github.com/openshift/api/route/v1"
 	crclient "sigs.k8s.io/controller-runtime/pkg/client"
 	gwapiv1 "sigs.k8s.io/gateway-api/apis/v1"
+
+	controllerv1alpha1 "github.com/devfile/devworkspace-operator/apis/controller/v1alpha1"
+	"github.com/devfile/devworkspace-operator/pkg/common"
+	"github.com/devfile/devworkspace-operator/pkg/constants"
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -181,6 +182,39 @@ func deleteHTTPRoute(endpointName string, namespace string, isRedirect bool) {
 		return
 	}
 	deleteObject(&createdHTTPRoute)
+}
+
+// markBackendHTTPRouteAccepted simulates a Gateway controller programming the backend HTTPRoute for the
+// given endpoint by setting Accepted and ResolvedRefs conditions on its status. envtest has no Gateway
+// controller, so without this the route never reports accepted and the workspace never becomes ready.
+func markBackendHTTPRouteAccepted(endpointName string) {
+	httpRoute := &gwapiv1.HTTPRoute{}
+	nn := namespacedName(common.RouteName(testWorkspaceID, endpointName), testNamespace)
+	Eventually(func() error {
+		return k8sClient.Get(ctx, nn, httpRoute)
+	}, timeout, interval).Should(Succeed(), "backend HTTPRoute %s should exist before marking it accepted", endpointName)
+
+	httpRoute.Status.Parents = []gwapiv1.RouteParentStatus{{
+		ParentRef:      httpRoute.Spec.ParentRefs[0],
+		ControllerName: gwapiv1.GatewayController("example.com/test-gateway-controller"),
+		Conditions: []metav1.Condition{
+			{
+				Type:               string(gwapiv1.RouteConditionAccepted),
+				Status:             metav1.ConditionTrue,
+				Reason:             string(gwapiv1.RouteReasonAccepted),
+				LastTransitionTime: metav1.Now(),
+				ObservedGeneration: httpRoute.Generation,
+			},
+			{
+				Type:               string(gwapiv1.RouteConditionResolvedRefs),
+				Status:             metav1.ConditionTrue,
+				Reason:             string(gwapiv1.RouteReasonResolvedRefs),
+				LastTransitionTime: metav1.Now(),
+				ObservedGeneration: httpRoute.Generation,
+			},
+		},
+	}}
+	Expect(k8sClient.Status().Update(ctx, httpRoute)).Should(Succeed(), "should be able to set accepted status on backend HTTPRoute %s", endpointName)
 }
 
 func deleteDevWorkspaceRouting(name string) {

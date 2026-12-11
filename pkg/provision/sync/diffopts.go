@@ -16,7 +16,6 @@ package sync
 import (
 	"strings"
 
-	"github.com/devfile/devworkspace-operator/apis/controller/v1alpha1"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	routeV1 "github.com/openshift/api/route/v1"
@@ -26,6 +25,8 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	gwapiv1 "sigs.k8s.io/gateway-api/apis/v1"
+
+	"github.com/devfile/devworkspace-operator/apis/controller/v1alpha1"
 )
 
 var roleDiffOpts = cmp.Options{
@@ -102,7 +103,7 @@ var networkPolicyDiffOpts = cmp.Options{
 var httpRouteDiffOpts = cmp.Options{
 	cmpopts.IgnoreFields(gwapiv1.HTTPRoute{}, "TypeMeta", "ObjectMeta", "Status"),
 	cmpopts.IgnoreFields(gwapiv1.BackendRef{}, "Weight"),
-	cmpopts.IgnoreFields(gwapiv1.BackendObjectReference{}, "Group", "Kind", "Namespace"),
+	cmpopts.IgnoreFields(gwapiv1.BackendObjectReference{}, "Group", "Kind"),
 	cmpopts.IgnoreFields(gwapiv1.ParentReference{}, "Group", "Kind"),
 }
 

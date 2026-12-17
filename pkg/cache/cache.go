@@ -101,6 +101,11 @@ func GetCacheFunc() (cache.NewCacheFunc, error) {
 	if infrastructure.IsOpenShift() {
 		selectors[&routev1.Route{}] = cache.ByObject{Label: devworkspaceObjectSelector}
 	}
+	// Unlike the HTTPRoute watch in the DevWorkspaceRouting controller (which is additionally gated on the
+	// operator's solver set supporting the gateway-api routing class), this selector is gated on CRD
+	// presence alone: it only shapes DWO's own manager cache (consumers that embed the reconciler build
+	// their own cache), the solver set here is always DWO's built-in one which supports gateway-api, and a
+	// ByObject selector is inert until an informer for the type is actually started by a watch/list.
 	if infrastructure.IsGatewayAPIInstalled() {
 		selectors[&gwapiv1.HTTPRoute{}] = cache.ByObject{Label: devworkspaceObjectSelector}
 	}

@@ -16,7 +16,6 @@ package sync
 import (
 	"strings"
 
-	"github.com/devfile/devworkspace-operator/apis/controller/v1alpha1"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	routeV1 "github.com/openshift/api/route/v1"
@@ -25,6 +24,9 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	gwapiv1 "sigs.k8s.io/gateway-api/apis/v1"
+
+	"github.com/devfile/devworkspace-operator/apis/controller/v1alpha1"
 )
 
 var roleDiffOpts = cmp.Options{
@@ -96,6 +98,18 @@ var ingressDiffOpts = cmp.Options{
 
 var networkPolicyDiffOpts = cmp.Options{
 	cmpopts.IgnoreFields(networkingv1.NetworkPolicy{}, "TypeMeta", "ObjectMeta"),
+}
+
+var httpRouteDiffOpts = cmp.Options{
+	cmpopts.IgnoreFields(gwapiv1.HTTPRoute{}, "TypeMeta", "ObjectMeta", "Status"),
+	cmpopts.IgnoreFields(gwapiv1.BackendRef{}, "Weight"),
+	cmpopts.IgnoreFields(gwapiv1.BackendObjectReference{}, "Group", "Kind"),
+	cmpopts.IgnoreFields(gwapiv1.ParentReference{}, "Group", "Kind"),
+	// rules[].timeouts requires Gateway API >= v1.1 (standard channel). On an older HTTPRoute CRD the
+	// API server silently drops the field on create, which would otherwise make every diff see a
+	// difference and update the route in a loop. Ignoring the field avoids that reconcile loop; the
+	// value is a constant (httpRouteRequestTimeout) so there is nothing meaningful to reconcile anyway.
+	cmpopts.IgnoreFields(gwapiv1.HTTPRouteRule{}, "Timeouts"),
 }
 
 func getNameFromEnvFrom(source corev1.EnvFromSource) string {

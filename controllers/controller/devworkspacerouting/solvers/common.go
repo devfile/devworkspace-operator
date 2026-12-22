@@ -81,7 +81,10 @@ func GetDiscoverableServicesForEndpoints(ctx context.Context, endpoints map[stri
 					controllerOwner := metav1.GetControllerOf(existingService)
 					ownedByRouting := controllerOwner != nil && controllerOwner.Kind == "DevWorkspaceRouting" &&
 						meta.DevWorkspaceRoutingUID != "" && controllerOwner.UID == meta.DevWorkspaceRoutingUID
-					if !ownedByRouting && existingService.Labels[constants.DevWorkspaceIDLabel] != meta.DevWorkspaceId {
+					// A Service controlled by anything other than this routing is a conflict even when it
+					// carries this workspace's label: Service sync would reject it for the same reason, so
+					// report the conflict here to stop before any further routing objects are generated.
+					if !ownedByRouting && (controllerOwner != nil || existingService.Labels[constants.DevWorkspaceIDLabel] != meta.DevWorkspaceId) {
 						return nil, &ServiceConflictError{
 							EndpointName:  endpoint.Name,
 							WorkspaceName: existingService.Labels[constants.DevWorkspaceNameLabel],

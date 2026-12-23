@@ -1,5 +1,5 @@
 //
-// Copyright (c) 2019-2025 Red Hat, Inc.
+// Copyright (c) 2019-2026 Red Hat, Inc.
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
@@ -29,6 +29,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	k8sErrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -155,6 +156,95 @@ func TestCatchesNonExistentExternalDWOC(t *testing.T) {
 	assert.Equal(t, resolvedConfig, internalConfig, "Internal/Global DWOC should be used as fallback if external DWOC could not be resolved")
 }
 
+func TestResolveConfigForWorkspaceIgnoresAttributeNamespace(t *testing.T) {
+	setupForTest(t)
+
+	workspace := &dw.DevWorkspace{}
+	workspaceAttributes := attributes.Attributes{}
+	workspaceAttributes.Put(constants.ExternalDevWorkspaceConfiguration, types.NamespacedName{
+		Name:      externalConfigName,
+		Namespace: externalConfigNamespace,
+	}, nil)
+	workspace.Spec.Template.DevWorkspaceTemplateSpecContent = dw.DevWorkspaceTemplateSpecContent{
+		Attributes: workspaceAttributes,
+	}
+
+	tenantConfig := buildExternalConfig(defaultConfig.DeepCopy())
+	tenantConfig.Namespace = externalConfigNamespace
+	tenantConfig.Config.Workspace.ImagePullPolicy = "Never"
+
+	client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tenantConfig).Build()
+	resolvedConfig, err := ResolveConfigForWorkspace(workspace, client)
+	if assert.Error(t, err, "A DevWorkspaceOperatorConfig that exists only in the attribute namespace must not be applied") {
+		assert.True(t, k8sErrors.IsNotFound(err), "Lookup should miss in the operator namespace, got: %s", err)
+	}
+	assert.Nil(t, resolvedConfig)
+
+	operatorConfig := buildExternalConfig(defaultConfig.DeepCopy())
+	operatorConfig.Config.Workspace.ImagePullPolicy = "Always"
+	err = client.Create(context.Background(), operatorConfig)
+	if !assert.NoError(t, err) {
+		return
+	}
+
+	SetGlobalConfigForTesting(defaultConfig.DeepCopy())
+	resolvedConfig, err = ResolveConfigForWorkspace(workspace, client)
+	if !assert.NoError(t, err, "The same name in the operator namespace should resolve") {
+		return
+	}
+	assert.Equal(t, "Always", resolvedConfig.Workspace.ImagePullPolicy)
+}
+
+func TestResolveConfigForWorkspaceWithoutAttributeNamespace(t *testing.T) {
+	setupForTest(t)
+
+	workspace := &dw.DevWorkspace{}
+	workspaceAttributes := attributes.Attributes{}
+	workspaceAttributes.Put(constants.ExternalDevWorkspaceConfiguration, map[string]string{
+		"name": externalConfigName,
+	}, nil)
+	workspace.Spec.Template.DevWorkspaceTemplateSpecContent = dw.DevWorkspaceTemplateSpecContent{
+		Attributes: workspaceAttributes,
+	}
+
+	operatorConfig := buildExternalConfig(defaultConfig.DeepCopy())
+	operatorConfig.Config.Workspace.ImagePullPolicy = "Always"
+	client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(operatorConfig).Build()
+
+	SetGlobalConfigForTesting(defaultConfig.DeepCopy())
+	resolvedConfig, err := ResolveConfigForWorkspace(workspace, client)
+	if !assert.NoError(t, err, "The attribute namespace is ignored, so omitting it should not be an error") {
+		return
+	}
+	assert.Equal(t, "Always", resolvedConfig.Workspace.ImagePullPolicy)
+}
+
+func TestResolveConfigForWorkspaceFailsWithoutOperatorNamespace(t *testing.T) {
+	setupForTest(t)
+	configNamespace = ""
+
+	workspace := &dw.DevWorkspace{}
+	workspaceAttributes := attributes.Attributes{}
+	workspaceAttributes.Put(constants.ExternalDevWorkspaceConfiguration, types.NamespacedName{
+		Name:      externalConfigName,
+		Namespace: externalConfigNamespace,
+	}, nil)
+	workspace.Spec.Template.DevWorkspaceTemplateSpecContent = dw.DevWorkspaceTemplateSpecContent{
+		Attributes: workspaceAttributes,
+	}
+
+	// Present in the attribute namespace: must not be reachable when the operator namespace is unknown.
+	tenantConfig := buildExternalConfig(defaultConfig.DeepCopy())
+	tenantConfig.Namespace = externalConfigNamespace
+	client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tenantConfig).Build()
+
+	resolvedConfig, err := ResolveConfigForWorkspace(workspace, client)
+	if assert.Error(t, err, "Resolution must fail when the operator namespace is not configured") {
+		assert.Contains(t, err.Error(), "operator namespace is not configured")
+	}
+	assert.Nil(t, resolvedConfig)
+}
+
 func TestMergeExternalConfig(t *testing.T) {
 	setupForTest(t)
 
@@ -181,7 +271,13 @@ func TestMergeExternalConfig(t *testing.T) {
 	}
 
 	clusterConfig := buildConfig(defaultConfig.DeepCopy())
-	client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(clusterConfig, externalConfig).Build()
+	// Same name in the attribute's namespace. Must not be merged: resolution is forced
+	// into the operator namespace.
+	decoyConfig := externalConfig.DeepCopy()
+	decoyConfig.Namespace = externalConfigNamespace
+	decoyConfig.Config.Workspace.ImagePullPolicy = "Never"
+	decoyConfig.Config.Workspace.PVCName = "tenant-controlled-pvc"
+	client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(clusterConfig, externalConfig, decoyConfig).Build()
 	err := SetupControllerConfig(client)
 	if !assert.NoError(t, err, "Should not return error") {
 		return
@@ -716,7 +812,7 @@ func TestResolveConfigForWorkspaceWithNetworkPolicy(t *testing.T) {
 		externalDwoc := &v1alpha1.DevWorkspaceOperatorConfig{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      externalConfigName,
-				Namespace: externalConfigNamespace,
+				Namespace: configNamespace,
 			},
 			Config: &v1alpha1.OperatorConfiguration{
 				Workspace: &v1alpha1.WorkspaceConfig{

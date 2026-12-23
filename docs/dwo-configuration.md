@@ -31,7 +31,8 @@ config:
 ### DevWorkspace specific configuration 
 
 To apply a configuration to a specific `DevWorkspace` instead of globally, an existing `DevWorkspaceOperatorConfig` can
-be referenced in a `DevWorkspace`'s attributes:
+be referenced in a `DevWorkspace`'s attributes. The named object is always read from the operator installation
+namespace.
 ```yaml
 apiVersion: workspace.devfile.io/v1alpha2
 kind: DevWorkspace
@@ -41,8 +42,7 @@ spec:
   template:
     attributes:
       controller.devfile.io/devworkspace-config:
-        name: <name of DevWorkspaceOperatorConfig CR>
-        namespace: <namespace of DevWorkspaceOperatorConfig CR>
+        name: <name of DevWorkspaceOperatorConfig CR in the operator namespace>
 ```
 Configuration specified as above will be merged into the default global configuration, overriding any values present.
 Note that fields set in the global configuration cannot be cleared (reset to unset) by a workspace-specific

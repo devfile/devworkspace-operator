@@ -336,11 +336,10 @@ This will mount the files in the `git-ssh-key` secret to `/etc/ssh/`, creating f
 
 ## Setting an alternate configuration for a workspace
 It is possible to configure a workspace to use an alternate DevWorkspaceOperatorConfig.
-In order to do so, the alternate DevWorkspaceOperatorConfig must exist on the cluster, and the `controller.devfile.io/devworkspace-config` workspace attribute must be set.
-The `controller.devfile.io/devworkspace-config` attribute takes two string fields: `name` and `namespace`.
+The alternate DevWorkspaceOperatorConfig must exist in the namespace where the DevWorkspace Operator is installed, and the `controller.devfile.io/devworkspace-config` workspace attribute must be set.
+The `controller.devfile.io/devworkspace-config` attribute takes one string field: `name`.
 
-* `name`: the `metadata.name` of the alternate DevWorkspaceOperatorConfig.
-* `namespace`: the `metadata.namespace` of the alternate DevWorkspaceOperatorConfig.
+* `name`: the `metadata.name` of the alternate DevWorkspaceOperatorConfig. The operator reads that object from its own installation namespace. A DevWorkspaceOperatorConfig in any other namespace, including the workspace namespace, is not applied.
 
 [source,yaml]
 ----
@@ -353,7 +352,6 @@ spec:
     attributes:
       controller.devfile.io/devworkspace-config:
         name: <string>
-        namespace: <string>
 ----
 
 *Note:* the alternate DevWorkspaceOperatorConfig will be

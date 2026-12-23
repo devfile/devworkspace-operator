@@ -44,9 +44,16 @@ func TestGetDiscoverableServicesForEndpoints(t *testing.T) {
 	}
 
 	meta := DevWorkspaceMetadata{
-		DevWorkspaceId:   "current-workspace-id",
-		DevWorkspaceName: "current-workspace",
-		Namespace:        "test-namespace",
+		DevWorkspaceId:         "current-workspace-id",
+		DevWorkspaceName:       "current-workspace",
+		DevWorkspaceRoutingUID: "current-routing-uid",
+		Namespace:              "test-namespace",
+	}
+
+	controller := true
+	currentLabels := map[string]string{
+		constants.DevWorkspaceIDLabel:   "current-workspace-id",
+		constants.DevWorkspaceNameLabel: "current-workspace",
 	}
 
 	tests := []struct {
@@ -119,6 +126,74 @@ func TestGetDiscoverableServicesForEndpoints(t *testing.T) {
 						Name:      "test-endpoint",
 						Namespace: "test-namespace",
 						Labels:    map[string]string{},
+					},
+				},
+			},
+			expectErr:     true,
+			expectErrType: &ServiceConflictError{},
+		},
+		{
+			name: "Service with this workspace's labels controlled by a stale DevWorkspaceRouting",
+			existing: []runtime.Object{
+				&corev1.Service{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "test-endpoint",
+						Namespace: "test-namespace",
+						Labels:    currentLabels,
+						OwnerReferences: []metav1.OwnerReference{
+							{
+								APIVersion: "controller.devfile.io/v1alpha1",
+								Kind:       "DevWorkspaceRouting",
+								Name:       "stale-routing",
+								UID:        "stale-routing-uid",
+								Controller: &controller,
+							},
+						},
+					},
+				},
+			},
+			expectErr:     true,
+			expectErrType: &ServiceConflictError{},
+		},
+		{
+			name: "Service with this workspace's labels controlled by this routing (reconciliation)",
+			existing: []runtime.Object{
+				&corev1.Service{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "test-endpoint",
+						Namespace: "test-namespace",
+						Labels:    currentLabels,
+						OwnerReferences: []metav1.OwnerReference{
+							{
+								APIVersion: "controller.devfile.io/v1alpha1",
+								Kind:       "DevWorkspaceRouting",
+								Name:       "current-routing",
+								UID:        "current-routing-uid",
+								Controller: &controller,
+							},
+						},
+					},
+				},
+			},
+			expectErr: false,
+		},
+		{
+			name: "Service with this workspace's labels controlled by a non-routing controller",
+			existing: []runtime.Object{
+				&corev1.Service{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "test-endpoint",
+						Namespace: "test-namespace",
+						Labels:    currentLabels,
+						OwnerReferences: []metav1.OwnerReference{
+							{
+								APIVersion: "apps/v1",
+								Kind:       "Deployment",
+								Name:       "foreign-deployment",
+								UID:        "foreign-deployment-uid",
+								Controller: &controller,
+							},
+						},
 					},
 				},
 			},

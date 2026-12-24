@@ -78,7 +78,7 @@ Once set up, use these commands instead of `grep`/`find` across the source tree:
 
 To build, test and debug the DevWorkspace Operator the following development tools are required:
 
-- go 1.26 or later
+- go 1.27 or later
 - git
 - sed
 - jq

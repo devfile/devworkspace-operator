@@ -33,6 +33,7 @@ var conditionOrder = []dw.DevWorkspaceConditionType{
 	conditions.PullSecretsReady,
 	conditions.KubeComponentsReady,
 	conditions.DeploymentReady,
+	conditions.SandboxReady,
 	dw.DevWorkspaceReady,
 }
 

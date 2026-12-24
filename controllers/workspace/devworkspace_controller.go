@@ -45,6 +45,7 @@ import (
 	"github.com/devfile/devworkspace-operator/pkg/library/restore"
 	"github.com/devfile/devworkspace-operator/pkg/library/ssh"
 	"github.com/devfile/devworkspace-operator/pkg/library/status"
+	"github.com/devfile/devworkspace-operator/pkg/openshell"
 	"github.com/devfile/devworkspace-operator/pkg/provision/automount"
 	"github.com/devfile/devworkspace-operator/pkg/provision/metadata"
 	"github.com/devfile/devworkspace-operator/pkg/provision/storage"
@@ -82,6 +83,9 @@ type DevWorkspaceReconciler struct {
 	NonCachingClient client.Client
 	Log              logr.Logger
 	Scheme           *runtime.Scheme
+	// OpenShell provides the gateway client for openshell workloads. May be nil in tests
+	// that do not exercise them.
+	OpenShell openshell.ClientProvider
 }
 
 /////// CRD-related RBAC roles
@@ -168,6 +172,12 @@ func (r *DevWorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		workspace.Status.DevWorkspaceId = workspaceId
 		err = r.Status().Update(ctx, workspace.DevWorkspace)
 		return reconcile.Result{Requeue: true}, err
+	}
+
+	// DevWorkspaces with the openshell workload kind run as an OpenShell sandbox and take none
+	// of the steps below.
+	if isOpenShellWorkload(workspace) {
+		return r.reconcileOpenShell(ctx, workspace, reqLogger, &reconcileStatus)
 	}
 
 	// Sync the NetworkPolicy early, so that it follows the operator configuration for every

@@ -48,6 +48,56 @@ type OperatorConfiguration struct {
 	// This option should generally not be enabled, as any capabilites are subject
 	// to removal without notice.
 	EnableExperimentalFeatures *bool `json:"enableExperimentalFeatures,omitempty"`
+	// OpenShell defines configuration options for the optional OpenShell Gateway
+	// integration. When unset, the integration is disabled.
+	// This setting is only read from the global DevWorkspaceOperatorConfig, which has
+	// the name 'devworkspace-operator-config' and exists in the same namespace where the
+	// DevWorkspaceOperator is deployed. It is ignored in any other DevWorkspaceOperatorConfig.
+	// +kubebuilder:validation:Optional
+	OpenShell *OpenShellConfig `json:"openshell,omitempty"`
+}
+
+// OpenShellConfig configures the optional OpenShell Gateway integration.
+// Its tlsCertificateConfigmapRef only verifies the gateway. The OIDC issuer in
+// oidc.issuer is verified against routing.tlsCertificateConfigmapRef, so a CA
+// that signs the issuer's certificate has to be added there.
+type OpenShellConfig struct {
+	// GatewayAddress is the host:port of the OpenShell Gateway gRPC endpoint.
+	// +kubebuilder:validation:Optional
+	GatewayAddress string `json:"gatewayAddress,omitempty"`
+	// OIDC configures how the operator authenticates to the gateway.
+	// +kubebuilder:validation:Optional
+	OIDC *OpenShellOIDCConfig `json:"oidc,omitempty"`
+	// TLSCertificateConfigmapRef references a ConfigMap whose ca.crt key
+	// holds the CA bundle used to verify the gateway. When unset, the gateway
+	// is verified against the system certificate roots. This bundle is not used
+	// for the OIDC issuer: see routing.tlsCertificateConfigmapRef.
+	// The ConfigMap must have the "controller.devfile.io/watch-configmap=true"
+	// label so that the operator can read it.
+	// +kubebuilder:validation:Optional
+	TLSCertificateConfigmapRef *ConfigmapReference `json:"tlsCertificateConfigmapRef,omitempty"`
+}
+
+// OpenShellOIDCConfig configures the OAuth2 client credentials the operator
+// uses to authenticate to the OpenShell Gateway.
+type OpenShellOIDCConfig struct {
+	// Issuer is the https URL of the OIDC issuer that grants tokens for the
+	// gateway. Its certificate is verified against the system certificate
+	// roots and the ConfigMap referenced by routing.tlsCertificateConfigmapRef.
+	// +kubebuilder:validation:Optional
+	Issuer string `json:"issuer,omitempty"`
+	// ClientID is the OAuth2 client ID of the operator.
+	// +kubebuilder:validation:Optional
+	ClientID string `json:"clientID,omitempty"`
+	// ClientSecretName names a Secret in the operator namespace whose
+	// client-secret key holds the OAuth2 client secret.
+	// The Secret must have the "controller.devfile.io/watch-secret=true" label
+	// so that the operator can read it.
+	// +kubebuilder:validation:Optional
+	ClientSecretName string `json:"clientSecretName,omitempty"`
+	// Audience is the optional OAuth2 audience.
+	// +kubebuilder:validation:Optional
+	Audience string `json:"audience,omitempty"`
 }
 
 type CleanupCronJobConfig struct {

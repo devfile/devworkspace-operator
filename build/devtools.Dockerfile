@@ -19,11 +19,11 @@ USER root
 # Install gettext
 RUN dnf install -y gettext
 
-ENV GO_VERSION=1.26.10
+ENV GO_VERSION=1.27.5
 ENV GOROOT=/usr/local/go
 ENV PATH=${GOROOT}/bin:${PATH}
 RUN curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o /tmp/go.tar.gz && \
-    echo "ccfe7ae822d2c2f41f4fe7c956199967a4dac22d0ee0d2b2bfdb440aab3b20c5  /tmp/go.tar.gz" | sha256sum -c - && \
+    echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  /tmp/go.tar.gz" | sha256sum -c - && \
     rm -rf ${GOROOT} && \
     tar -C /usr/local -xzf /tmp/go.tar.gz && \
     rm -f /tmp/go.tar.gz && \

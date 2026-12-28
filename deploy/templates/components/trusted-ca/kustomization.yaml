@@ -1,0 +1,2 @@
+resources:
+- trusted_ca_configmap.yaml

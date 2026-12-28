@@ -12,8 +12,24 @@ spec:
         - mountPath: /tmp/k8s-webhook-server/serving-certs
           name: webhook-tls-certs
           readOnly: true
+        # The cluster's trusted CA bundle is added to the system roots of the
+        # image, so that the operator also trusts what the cluster administrator
+        # trusts, for example the OIDC issuer of an OpenShell gateway. Where
+        # nothing fills the ConfigMap the directory is empty and only the system
+        # roots of the image apply.
+        - mountPath: /etc/devworkspace-controller/trusted-ca
+          name: trusted-ca
+          readOnly: true
+        env:
+        # Go reads certificates from these directories in addition to the
+        # system bundle. The first two are its defaults.
+        - name: SSL_CERT_DIR
+          value: /etc/pki/tls/certs:/etc/ssl/certs:/etc/devworkspace-controller/trusted-ca
       volumes:
       - name: webhook-tls-certs
         secret:
           defaultMode: 420
           secretName: devworkspace-webhooks-tls
+      - name: trusted-ca
+        configMap:
+          name: devworkspace-controller-trusted-ca

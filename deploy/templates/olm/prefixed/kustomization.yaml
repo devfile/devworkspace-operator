@@ -11,3 +11,7 @@ namePrefix: devworkspace-controller-
 
 bases:
 - ../../base
+- ../../components/trusted-ca
+
+patchesStrategicMerge:
+- manager_trusted_ca_patch.yaml

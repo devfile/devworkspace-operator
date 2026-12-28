@@ -50,6 +50,7 @@ func TestSetupControllerConfigUsesDefault(t *testing.T) {
 		return
 	}
 	assert.Equal(t, defaultConfig, internalConfig, "Config used should be the default")
+	assert.Nil(t, GetGlobalConfig().OpenShell, "OpenShell integration should be off by default")
 }
 
 func TestSetupControllerConfigFailsWhenAlreadySetup(t *testing.T) {
@@ -793,4 +794,171 @@ func fuzzStringPtr(str **string, c fuzz.Continue) {
 		randString = "default-string-by-fuzz"
 	}
 	*str = &randString
+}
+
+func testOpenShellConfig() *v1alpha1.OpenShellConfig {
+	return &v1alpha1.OpenShellConfig{
+		GatewayAddress: "gateway.openshell.svc:8443",
+		OIDC: &v1alpha1.OpenShellOIDCConfig{
+			Issuer:           "https://issuer.example.com/realms/openshell",
+			ClientID:         "devworkspace-operator",
+			ClientSecretName: "openshell-client",
+			Audience:         "openshell-gateway",
+		},
+		TLSCertificateConfigmapRef: &v1alpha1.ConfigmapReference{
+			Name:      "openshell-gateway-ca",
+			Namespace: testNamespace,
+		},
+	}
+}
+
+func workspaceWithExternalConfig() *dw.DevWorkspace {
+	workspace := &dw.DevWorkspace{}
+	attrs := attributes.Attributes{}
+	attrs.Put(constants.ExternalDevWorkspaceConfiguration, types.NamespacedName{
+		Name:      externalConfigName,
+		Namespace: externalConfigNamespace,
+	}, nil)
+	workspace.Spec.Template.DevWorkspaceTemplateSpecContent = dw.DevWorkspaceTemplateSpecContent{
+		Attributes: attrs,
+	}
+	return workspace
+}
+
+func TestSetupControllerLeavesOpenShellUnsetWithoutSection(t *testing.T) {
+	setupForTest(t)
+
+	clusterConfig := buildConfig(&v1alpha1.OperatorConfiguration{
+		Workspace: &v1alpha1.WorkspaceConfig{
+			ImagePullPolicy: "IfNotPresent",
+		},
+	})
+	client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(clusterConfig).Build()
+	err := SetupControllerConfig(client)
+	if !assert.NoError(t, err, "Should not return error") {
+		return
+	}
+	assert.Nil(t, internalConfig.OpenShell, "OpenShell integration should be off when the DWOC has no openshell section")
+	assert.Nil(t, GetGlobalConfig().OpenShell, "OpenShell integration should be off when the DWOC has no openshell section")
+}
+
+func TestSetupControllerMergesOpenShellConfig(t *testing.T) {
+	setupForTest(t)
+
+	clusterConfig := buildConfig(&v1alpha1.OperatorConfiguration{
+		OpenShell: testOpenShellConfig(),
+	})
+	client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(clusterConfig).Build()
+
+	expectedConfig := defaultConfig.DeepCopy()
+	expectedConfig.OpenShell = testOpenShellConfig()
+
+	err := SetupControllerConfig(client)
+	if !assert.NoError(t, err, "Should not return error") {
+		return
+	}
+	assert.Equal(t, expectedConfig, internalConfig, fmt.Sprintf("Processed config should merge openshell settings from cluster: %s", cmp.Diff(internalConfig, expectedConfig)))
+	assert.Equal(t, testOpenShellConfig(), GetGlobalConfig().OpenShell)
+}
+
+func TestMergeConfigMergesOpenShellFieldsIndividually(t *testing.T) {
+	to := &v1alpha1.OperatorConfiguration{OpenShell: testOpenShellConfig()}
+	from := &v1alpha1.OperatorConfiguration{
+		OpenShell: &v1alpha1.OpenShellConfig{
+			OIDC: &v1alpha1.OpenShellOIDCConfig{ClientID: "other-client"},
+		},
+	}
+	expected := testOpenShellConfig()
+	expected.OIDC.ClientID = "other-client"
+
+	mergeConfig(from, to)
+	assert.Equal(t, expected, to.OpenShell, "Fields unset in the source should be kept")
+}
+
+func TestResolveConfigForWorkspaceUsesGlobalOpenShellConfig(t *testing.T) {
+	externalOpenShell := &v1alpha1.OpenShellConfig{
+		GatewayAddress: "other-gateway.example.com:443",
+		OIDC: &v1alpha1.OpenShellOIDCConfig{
+			Issuer:           "https://other-issuer.example.com",
+			ClientID:         "other-client",
+			ClientSecretName: "other-secret",
+			Audience:         "other-audience",
+		},
+		TLSCertificateConfigmapRef: &v1alpha1.ConfigmapReference{
+			Name:      "other-ca",
+			Namespace: externalConfigNamespace,
+		},
+	}
+	tests := []struct {
+		name            string
+		globalOpenShell *v1alpha1.OpenShellConfig
+	}{
+		{
+			name:            "Global config sets openshell",
+			globalOpenShell: testOpenShellConfig(),
+		},
+		{
+			name:            "Global config does not set openshell",
+			globalOpenShell: nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setupForTest(t)
+
+			clusterConfig := buildConfig(&v1alpha1.OperatorConfiguration{
+				OpenShell: tt.globalOpenShell.DeepCopy(),
+			})
+			externalConfig := buildExternalConfig(&v1alpha1.OperatorConfiguration{
+				Workspace: &v1alpha1.WorkspaceConfig{
+					ImagePullPolicy: "Always",
+				},
+				OpenShell: externalOpenShell.DeepCopy(),
+			})
+			client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(clusterConfig, externalConfig).Build()
+			err := SetupControllerConfig(client)
+			if !assert.NoError(t, err, "Should not return error") {
+				return
+			}
+
+			resolvedConfig, err := ResolveConfigForWorkspace(workspaceWithExternalConfig(), client)
+			if !assert.NoError(t, err, "Should not return error") {
+				return
+			}
+
+			assert.Equal(t, "Always", resolvedConfig.Workspace.ImagePullPolicy, "Other settings from the external DWOC should still be merged")
+			assert.Equal(t, tt.globalOpenShell, resolvedConfig.OpenShell, "External DWOC should not change the resolved openshell config")
+			assert.Equal(t, tt.globalOpenShell, internalConfig.OpenShell, "Global openshell config should not be modified")
+		})
+	}
+}
+
+func TestGetCurrentConfigStringIncludesOpenShell(t *testing.T) {
+	setupForTest(t)
+
+	const secretValue = "super-secret-client-secret-value"
+	clusterConfig := buildConfig(&v1alpha1.OperatorConfiguration{
+		OpenShell: testOpenShellConfig(),
+	})
+	// The config string must be built from names only, even when the Secret exists.
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "openshell-client", Namespace: testNamespace},
+		Data:       map[string][]byte{"client-secret": []byte(secretValue)},
+	}
+	client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(clusterConfig, secret).Build()
+	err := SetupControllerConfig(client)
+	if !assert.NoError(t, err, "Should not return error") {
+		return
+	}
+
+	configString := GetCurrentConfigString(internalConfig)
+	assert.Contains(t, configString, "openshell.gatewayAddress=gateway.openshell.svc:8443")
+	assert.Contains(t, configString, "openshell.oidc.issuer=https://issuer.example.com/realms/openshell")
+	assert.Contains(t, configString, "openshell.oidc.clientID=devworkspace-operator")
+	assert.Contains(t, configString, "openshell.oidc.clientSecretName=openshell-client")
+	assert.Contains(t, configString, "openshell.oidc.audience=openshell-gateway")
+	assert.Contains(t, configString, fmt.Sprintf("openshell.tlsCertificateConfigmapRef=%s/openshell-gateway-ca", testNamespace))
+	assert.NotContains(t, configString, secretValue, "Config string should never include a secret value")
+
+	assert.NotContains(t, GetCurrentConfigString(defaultConfig), "openshell", "Config string should not mention openshell when it is not configured")
 }

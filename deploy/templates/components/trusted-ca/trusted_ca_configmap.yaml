@@ -1,0 +1,11 @@
+# On OpenShift the Cluster Network Operator fills this ConfigMap with the
+# cluster's trusted CA bundle: the system roots and the certificate authorities
+# that the cluster administrator added through the trustedCA field of the
+# cluster proxy. On other clusters it stays empty.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trusted-ca
+  namespace: system
+  labels:
+    config.openshift.io/inject-trusted-cabundle: "true"

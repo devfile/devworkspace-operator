@@ -58,6 +58,11 @@ type OperatorConfiguration struct {
 }
 
 // OpenShellConfig configures the optional OpenShell Gateway integration.
+// Its tlsCertificateConfigmapRef only verifies the gateway. The OIDC issuer in
+// oidc.issuer is verified against the system certificate roots of the
+// operator's container. On OpenShift these include the cluster's trusted CA
+// bundle, so a CA that signs the issuer's certificate has to be added to the
+// trustedCA of the cluster proxy.
 type OpenShellConfig struct {
 	// GatewayAddress is the host:port of the OpenShell Gateway gRPC endpoint.
 	// +kubebuilder:validation:Optional
@@ -67,7 +72,11 @@ type OpenShellConfig struct {
 	OIDC *OpenShellOIDCConfig `json:"oidc,omitempty"`
 	// TLSCertificateConfigmapRef references a ConfigMap whose ca.crt key
 	// holds the CA bundle used to verify the gateway. When unset, the gateway
-	// is verified against the system certificate roots.
+	// is verified against the system certificate roots. This bundle is not used
+	// for the OIDC issuer, which is verified against the system certificate
+	// roots.
+	// The ConfigMap must have the "controller.devfile.io/watch-configmap=true"
+	// label so that the operator can read it.
 	// +kubebuilder:validation:Optional
 	TLSCertificateConfigmapRef *ConfigmapReference `json:"tlsCertificateConfigmapRef,omitempty"`
 }
@@ -77,7 +86,8 @@ type OpenShellConfig struct {
 type OpenShellOIDCConfig struct {
 	// Issuer is the https URL of the OIDC issuer that grants tokens for the
 	// gateway. Its certificate is verified against the system certificate
-	// roots of the operator's container.
+	// roots of the operator's container, which on OpenShift include the
+	// cluster's trusted CA bundle.
 	// +kubebuilder:validation:Optional
 	Issuer string `json:"issuer,omitempty"`
 	// ClientID is the OAuth2 client ID of the operator.
@@ -85,6 +95,8 @@ type OpenShellOIDCConfig struct {
 	ClientID string `json:"clientID,omitempty"`
 	// ClientSecretName names a Secret in the operator namespace whose
 	// client-secret key holds the OAuth2 client secret.
+	// The Secret must have the "controller.devfile.io/watch-secret=true" label
+	// so that the operator can read it.
 	// +kubebuilder:validation:Optional
 	ClientSecretName string `json:"clientSecretName,omitempty"`
 	// Audience is the optional OAuth2 audience.

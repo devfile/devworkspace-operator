@@ -405,6 +405,8 @@ spec:
                 - --enable-leader-election
                 - --metrics-addr=0.0.0.0:8443
                 env:
+                - name: SSL_CERT_DIR
+                  value: /etc/pki/tls/certs:/etc/ssl/certs:/etc/devworkspace-controller/trusted-ca
                 - name: WEBHOOK_SECRET_NAME
                   value: devworkspace-webhookserver-tls
                 - name: RELATED_IMAGE_devworkspace_webhook_server
@@ -486,14 +488,20 @@ spec:
                 securityContext:
                   readOnlyRootFilesystem: true
                 volumeMounts:
+                - mountPath: /etc/devworkspace-controller/trusted-ca
+                  name: trusted-ca
+                  readOnly: true
                 - mountPath: /tmp/openshell-gateway-cert
                   name: openshell-gateway-cert
               serviceAccountName: devworkspace-controller-serviceaccount
               terminationGracePeriodSeconds: 10
               volumes:
+              - configMap:
+                  name: devworkspace-controller-trusted-ca
+                name: trusted-ca
               - emptyDir:
                   medium: Memory
-                  sizeLimit: 1Mi
+                  sizeLimit: 4Mi
                 name: openshell-gateway-cert
       permissions:
       - rules:

@@ -177,4 +177,23 @@ const (
 	// resources will not be automatically mounted to running workspaces, preventing unwanted workspace
 	// restarts.
 	MountOnStartAttribute = "controller.devfile.io/mount-on-start"
+
+	// WorkloadKindAttribute is an attribute added to a DevWorkspace to select what the DevWorkspace runs as.
+	// Supported values are WorkloadKindDeployment and WorkloadKindOpenShell. If the attribute is not set,
+	// the DevWorkspace runs as a Kubernetes Deployment. For example:
+	//
+	//     spec:
+	//       template:
+	//         attributes:
+	//           controller.devfile.io/workload-kind: "openshell"
+	//
+	WorkloadKindAttribute = "controller.devfile.io/workload-kind"
+
+	// WorkloadKindDeployment is the value of WorkloadKindAttribute that runs a DevWorkspace as a Kubernetes
+	// Deployment. This is the default.
+	WorkloadKindDeployment = "deployment"
+
+	// WorkloadKindOpenShell is the value of WorkloadKindAttribute that runs a DevWorkspace as an OpenShell
+	// sandbox, created through the OpenShell Gateway configured in the global DevWorkspaceOperatorConfig.
+	WorkloadKindOpenShell = "openshell"
 )

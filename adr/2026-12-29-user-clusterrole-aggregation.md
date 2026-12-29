@@ -65,7 +65,7 @@ Replace `resources=*,verbs=*` on `workspace.devfile.io` and `controller.devfile.
 ### Positive
 
 1. Namespace `edit` and `admin` can still create and edit DevWorkspaces and DevWorkspaceTemplates after upgrade.
-2. Those subjects can no longer write DevWorkspaceOperatorConfig or DevWorkspaceRouting through the built-in roles.
+2. Those subjects can no longer write DevWorkspaceOperatorConfig or DevWorkspaceRouting through the roles this operator ships. On OLM Classic, OLM keeps granting those writes until an administrator sets `OLMConfig` `cluster` `spec.features.roleAggregation.disable` to `true` and leaves both kinds out of `enableAPIs`. See [docs/rbac.md](../docs/rbac.md).
 3. Cluster administrators can delegate either escalating write with a namespace RoleBinding.
 
 ### Negative

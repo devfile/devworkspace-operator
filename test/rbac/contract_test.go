@@ -65,8 +65,9 @@ func TestUserClusterRolesMatchAggregationGuide(t *testing.T) {
 	if _, ok := edit.Labels["rbac.authorization.k8s.io/aggregate-to-admin"]; ok {
 		t.Error("edit-workspaces sets aggregate-to-admin")
 	}
-	if !grantsWrite(edit, "workspace.devfile.io", "devworkspaces") || !grantsWrite(edit, "workspace.devfile.io", "devworkspacetemplates") {
-		t.Error("edit-workspaces must grant write on devworkspaces and devworkspacetemplates")
+	workspaceWriteVerbs := []string{"create", "delete", "deletecollection", "patch", "update"}
+	for _, resource := range []string{"devworkspaces", "devworkspacetemplates"} {
+		assertVerbs(t, edit, "workspace.devfile.io", resource, workspaceWriteVerbs)
 	}
 	if grantsWrite(edit, "controller.devfile.io", "devworkspaceoperatorconfigs") {
 		t.Error("edit-workspaces grants write on devworkspaceoperatorconfigs")
@@ -83,12 +84,8 @@ func TestUserClusterRolesMatchAggregationGuide(t *testing.T) {
 	if resources := ruleResources(routing); len(resources) != 1 || resources[0] != "devworkspaceroutings" {
 		t.Errorf("edit-devworkspace-routing resources = %v, want [devworkspaceroutings]", resources)
 	}
-	if !grantsWrite(config, "controller.devfile.io", "devworkspaceoperatorconfigs") {
-		t.Error("edit-devworkspace-operator-config does not grant write")
-	}
-	if !grantsWrite(routing, "controller.devfile.io", "devworkspaceroutings") {
-		t.Error("edit-devworkspace-routing does not grant write")
-	}
+	assertVerbs(t, config, "controller.devfile.io", "devworkspaceoperatorconfigs", append([]string{"get", "list", "watch"}, workspaceWriteVerbs...))
+	assertVerbs(t, routing, "controller.devfile.io", "devworkspaceroutings", append([]string{"get", "list", "watch"}, workspaceWriteVerbs...))
 
 	templates := map[string]rbacv1.ClusterRole{
 		"view-workspaces":                   view,
@@ -200,6 +197,25 @@ func assertNotOLMManagedName(t *testing.T, name string) {
 	if olmManagedRoleName.MatchString(name) {
 		t.Errorf("role name %s matches the OLMv0 per-CRD pattern <crdName>-<crdVersion>-<admin|edit|view>", name)
 	}
+}
+
+func assertVerbs(t *testing.T, role rbacv1.ClusterRole, group, resource string, verbs []string) {
+	t.Helper()
+	for _, verb := range verbs {
+		if !grantsInGroup(role, group, resource, verb) {
+			t.Errorf("%s does not grant %s on %s", role.Name, verb, resource)
+		}
+	}
+}
+
+func grantsInGroup(role rbacv1.ClusterRole, group, resource, verb string) bool {
+	for _, rule := range role.Rules {
+		if !contains(rule.APIGroups, group) || !contains(rule.Resources, resource) || !contains(rule.Verbs, verb) {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 func grantsVerb(role rbacv1.ClusterRole, resource, verb string) bool {

@@ -66,7 +66,8 @@ spec:
     Reading workspaces, routings, and operator config is included in `view`.
     Writing `DevWorkspaceOperatorConfig` or `DevWorkspaceRouting` requires an
     explicit binding to `devworkspace-controller-edit-devworkspace-operator-config`
-    or `devworkspace-controller-edit-devworkspace-routing`. See the
+    or `devworkspace-controller-edit-devworkspace-routing`. On OLM Classic, also
+    disable role aggregation. See the
     [permissions guide](https://github.com/devfile/devworkspace-operator/blob/main/docs/rbac.md).
 
     ## Uninstalling the operator

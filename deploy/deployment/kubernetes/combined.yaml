@@ -29320,27 +29320,6 @@ metadata:
   labels:
     app.kubernetes.io/name: devworkspace-controller
     app.kubernetes.io/part-of: devworkspace-operator
-    rbac.authorization.k8s.io/aggregate-to-edit: "true"
-  name: devworkspace-controller-edit-workspaces
-rules:
-- apiGroups:
-  - workspace.devfile.io
-  resources:
-  - devworkspaces
-  - devworkspacetemplates
-  verbs:
-  - create
-  - delete
-  - deletecollection
-  - patch
-  - update
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  labels:
-    app.kubernetes.io/name: devworkspace-controller
-    app.kubernetes.io/part-of: devworkspace-operator
   name: devworkspace-controller-edit-devworkspace-operator-config
 rules:
 - apiGroups:
@@ -29373,6 +29352,27 @@ rules:
   - get
   - list
   - watch
+  - create
+  - delete
+  - deletecollection
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/name: devworkspace-controller
+    app.kubernetes.io/part-of: devworkspace-operator
+    rbac.authorization.k8s.io/aggregate-to-edit: "true"
+  name: devworkspace-controller-edit-workspaces
+rules:
+- apiGroups:
+  - workspace.devfile.io
+  resources:
+  - devworkspaces
+  - devworkspacetemplates
+  verbs:
   - create
   - delete
   - deletecollection

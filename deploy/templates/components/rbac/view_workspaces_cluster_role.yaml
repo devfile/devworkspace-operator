@@ -1,4 +1,6 @@
 ---
+# Read access does not cause the operator to create cluster objects, so it is
+# aggregated into the built-in view and edit roles.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

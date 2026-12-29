@@ -1,4 +1,8 @@
 ---
+# Creating a DevWorkspace or DevWorkspaceTemplate is the supported user API.
+# This role is aggregated into the built-in edit role so namespace editors can
+# keep starting workspaces. Writes to DevWorkspaceOperatorConfig and
+# DevWorkspaceRouting are separate roles and are not aggregated. See docs/rbac.md.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -13,17 +17,6 @@ rules:
     resources:
       - devworkspaces
       - devworkspacetemplates
-    verbs:
-      - create
-      - delete
-      - deletecollection
-      - patch
-      - update
-  - apiGroups:
-      - controller.devfile.io
-    resources:
-      - devworkspaceroutings
-      - devworkspaceoperatorconfigs
     verbs:
       - create
       - delete

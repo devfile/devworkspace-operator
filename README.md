@@ -53,6 +53,8 @@ and the
 DevWorkspaces can be further configured through DevWorkspace `attributes`, `labels` and `annotations`. For a list of all
 options available, see [additional documentation](docs/additional-configuration.adoc).
 
+Who can create DevWorkspaces, and who can change operator config or routing, is described in [User permissions](docs/rbac.md).
+
 ## DevWorkspace Operator on Developer Sandbox 
 
 The latest version of the DevWorkspace Operator is pre-installed and available on

@@ -3,9 +3,12 @@ resources:
 - role_binding.yaml
 - leader_election_role.yaml
 - leader_election_role_binding.yaml
-# Cluster-edit and view roles for devworkspaces and related resources
+# User-facing roles. Escalating roles must not set aggregate-to-* labels.
+# See docs/rbac.md.
 - edit_workspaces_cluster_role.yaml
 - view_workspaces_cluster_role.yaml
+- edit_devworkspace_operator_config_cluster_role.yaml
+- edit_devworkspace_routing_cluster_role.yaml
 # Clusterroles for metrics auth proxy
 - auth_proxy_cluster_role.yaml
 - auth_proxy_cluster_role_binding.yaml

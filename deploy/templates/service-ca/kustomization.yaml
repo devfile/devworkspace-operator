@@ -11,6 +11,7 @@ commonLabels:
 
 bases:
 - ../base
+- ../components/trusted-ca
 
 patchesStrategicMerge:
 - crd_webhooks_patch.yaml

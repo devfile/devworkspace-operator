@@ -1,0 +1,29 @@
+---
+# DevWorkspaceOperatorConfig is applied by the operator when it creates workspace
+# pods. The object named devworkspace-operator-config in the operator namespace
+# is the default for every workspace that does not set
+# controller.devfile.io/devworkspace-config. Any other object applies only when
+# a workspace names it, including a workspace in another namespace. Write access
+# can set the pod and container security context, service account, runtime class,
+# scheduler, and pod annotations. Do not aggregate this role. See docs/rbac.md.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/name: devworkspace-controller
+    app.kubernetes.io/part-of: devworkspace-operator
+  name: edit-devworkspace-operator-config
+rules:
+  - apiGroups:
+      - controller.devfile.io
+    resources:
+      - devworkspaceoperatorconfigs
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - delete
+      - deletecollection
+      - patch
+      - update

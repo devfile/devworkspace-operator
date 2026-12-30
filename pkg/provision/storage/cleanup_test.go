@@ -85,6 +85,10 @@ func TestGetSpecCommonPVCCleanupJobUsesConfigPodSecurityContext(t *testing.T) {
 	job, err := getSpecCommonPVCCleanupJob(workspace, clusterAPI)
 	assert.NoError(t, err)
 	assert.Equal(t, customPodSecurityContext, job.Spec.Template.Spec.SecurityContext)
+
+	assert.Equal(t, job.Labels, job.Spec.Template.Labels)
+	job.Spec.Template.Labels["pod-only"] = "true"
+	assert.NotContains(t, job.Labels, "pod-only", "the Job and its pod template must not share one label map")
 }
 
 func TestGetSpecCommonPVCCleanupJobHasNodeAffinityWhenPodMountsPVC(t *testing.T) {

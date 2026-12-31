@@ -87,6 +87,46 @@ func TestGetSpecCommonPVCCleanupJobUsesConfigPodSecurityContext(t *testing.T) {
 	assert.Equal(t, customPodSecurityContext, job.Spec.Template.Spec.SecurityContext)
 }
 
+func TestGetSpecCommonPVCCleanupJobLabelsAreIndependent(t *testing.T) {
+	infrastructure.InitializeForTesting(infrastructure.Kubernetes)
+
+	namespace := "test-ns"
+	workspace := &common.DevWorkspaceWithConfig{
+		DevWorkspace: &dw.DevWorkspace{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "test-workspace",
+				Namespace: namespace,
+				Labels: map[string]string{
+					constants.DevWorkspaceCreatorLabel: "test-creator",
+				},
+			},
+			Status: dw.DevWorkspaceStatus{
+				DevWorkspaceId: "test-workspace-id",
+			},
+		},
+		Config: &v1alpha1.OperatorConfiguration{
+			Workspace: &v1alpha1.WorkspaceConfig{
+				PVCName: "claim-devworkspace",
+			},
+		},
+	}
+	clusterAPI := sync.ClusterAPI{
+		Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+			&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}},
+		).Build(),
+		Scheme: scheme,
+		Logger: zap.New(zap.UseDevMode(true)),
+		Ctx:    context.Background(),
+	}
+
+	job, err := getSpecCommonPVCCleanupJob(workspace, clusterAPI)
+	assert.NoError(t, err)
+
+	assert.Equal(t, job.Labels, job.Spec.Template.Labels)
+	job.Spec.Template.Labels["pod-only"] = "true"
+	assert.NotContains(t, job.Labels, "pod-only", "the Job and its pod template must not share one label map")
+}
+
 func TestGetSpecCommonPVCCleanupJobHasNodeAffinityWhenPodMountsPVC(t *testing.T) {
 	infrastructure.InitializeForTesting(infrastructure.Kubernetes)
 
